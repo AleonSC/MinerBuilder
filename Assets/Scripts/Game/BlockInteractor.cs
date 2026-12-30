@@ -34,8 +34,8 @@ namespace MinerBuilder
 
         /// <summary>Raised when the look for placed blocks changes.</summary>
         public event System.Action PlacingLookChanged;
-        /// <summary>Raised with its position when the player opens a chest.</summary>
-        public event System.Action<Vector3Int> ContainerOpened;
+        /// <summary>Raised with its position when the player opens a chest, machine or sorting pipe.</summary>
+        public event System.Action<Vector3Int> BlockOpened;
 
         public Inventory Inventory { get; } = new Inventory(HotbarSize);
         public int SelectedSlot { get; private set; }
@@ -160,30 +160,48 @@ namespace MinerBuilder
             Collect();
         }
 
-        /// <summary>Opens a chest or switches a pipe's end. Returns false for anything else.</summary>
+        /// <summary>Opens a chest, machine or sorting pipe, or switches a pipe's end. Returns false for anything else.</summary>
         bool UseBlock()
         {
-            if (Blocks.Get(hit.Id).Slots > 0)
+            int end = AimedPipeEnd();
+            if (end >= 0)
             {
-                ContainerOpened?.Invoke(hit.Block);
+                worldView.World.TogglePull(hit.Block, end);
                 return true;
             }
-            int end = AimedPipeEnd();
-            if (end < 0) return false;
-            worldView.World.TogglePull(hit.Block, end);
+            BlockType block = Blocks.Get(hit.Id);
+            if (block.Slots == 0 && !block.IsSorter) return false;
+            BlockOpened?.Invoke(hit.Block);
             return true;
         }
 
         /// <summary>The side of the aimed pipe's end at a chest, or -1.</summary>
-        int AimedPipeEnd() => aiming && Blocks.Get(hit.Id).IsPipe
-            ? PipeShapes.EndAt(hit.Voxel - hit.Block * CarvedBlock.Size, worldView.World.GetPipeEnds(hit.Block)) : -1;
+        int AimedPipeEnd()
+        {
+            BlockType block = Blocks.Get(hit.Id);
+            return aiming && block.IsPipe
+                ? PipeShapes.EndAt(hit.Voxel - hit.Block * CarvedBlock.Size, worldView.World.GetPipeEnds(hit.Block), block.IsSorter) : -1;
+        }
 
         void ShowHint()
         {
-            int end = Chiselling ? -1 : AimedPipeEnd();
-            Hint = end < 0 ? ""
-                : worldView.World.PullsFrom(hit.Block, end) ? "Takes items out   Right click to put them in instead"
-                : "Puts items in   Right click to take them out instead";
+            Hint = "";
+            if (Chiselling || !aiming) return;
+            int end = AimedPipeEnd();
+            if (end >= 0)
+                Hint = worldView.World.PullsFrom(hit.Block, end) ? "Takes items out   Right click to put them in instead"
+                    : "Puts items in   Right click to take them out instead";
+            else if (Blocks.Get(hit.Id).IsSorter) Hint = DescribeFilter(worldView.World.GetPipe(hit.Block).Filter);
+        }
+
+        static string DescribeFilter(List<ushort> filter)
+        {
+            if (filter.Count == 0) return "Lets everything through   Right click to choose";
+            const int most = 3;
+            string names = Blocks.Get(filter[0]).Name;
+            for (int i = 1; i < Mathf.Min(filter.Count, most); i++) names += $", {Blocks.Get(filter[i]).Name}";
+            if (filter.Count > most) names += $" and {filter.Count - most} more";
+            return $"Lets through {names}   Right click to change";
         }
 
         void Place()

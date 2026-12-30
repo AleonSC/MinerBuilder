@@ -13,8 +13,9 @@ namespace MinerBuilder
     /// </summary>
     public static class ChunkCodec
     {
-        // Version 2 added carved blocks, version 3 containers, version 4 pipes and version 5 machines.
-        const byte Version = 5;
+        // Version 2 added carved blocks, version 3 containers, version 4 pipes, version 5 machines
+        // and version 6 what pipes let through.
+        const byte Version = 6;
         const int BlockCount = Chunk.Size * Chunk.Size * Chunk.Height;
 
         public static void Write(Stream stream, Chunk chunk, BlockLooks looks)
@@ -144,7 +145,7 @@ namespace MinerBuilder
                 for (int i = 0; i < pipeCount; i++)
                 {
                     int position = reader.ReadInt32();
-                    pipes[position] = Pipe.Read(reader);
+                    pipes[position] = Pipe.Read(reader, hasFilter: version >= 6);
                 }
 
                 var machines = new Dictionary<int, (float Progress, float FuelLeft, float FuelTotal)>();

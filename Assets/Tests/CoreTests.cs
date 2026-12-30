@@ -856,9 +856,9 @@ namespace MinerBuilder.Tests
             Assert.AreEqual(Blocks.Pipe, hit.Id);
 
             Assert.IsTrue(VoxelPhysics.Raycast(world, new Vector3(1.1f, 12.5f, -2f), Vector3.forward, 4f, out hit));
-            int end = PipeShapes.EndAt(hit.Voxel - hit.Block * CarvedBlock.Size, world.GetPipeEnds(hit.Block));
+            int end = PipeShapes.EndAt(hit.Voxel - hit.Block * CarvedBlock.Size, world.GetPipeEnds(hit.Block), false);
             Assert.AreEqual(SideToward(Vector3Int.left), end);
-            Assert.AreEqual(-1, PipeShapes.EndAt(new Vector3Int(8, 8, 5), world.GetPipeEnds(hit.Block)));
+            Assert.AreEqual(-1, PipeShapes.EndAt(new Vector3Int(8, 8, 5), world.GetPipeEnds(hit.Block), false));
 
             world.RemoveVoxels(middle * CarvedBlock.Size, 8);
             Assert.AreEqual(Blocks.Pipe, world.GetBlock(middle), "pipes can't be cut");
@@ -1013,6 +1013,89 @@ namespace MinerBuilder.Tests
 
             world.SetBlock(spot, Blocks.Air);
             Assert.IsNull(world.GetMachine(spot));
+        }
+
+        [Test]
+        public void SortingPipe_SendsListedItemsToItsChestFirst()
+        {
+            // The branch at 4 goes up through a sorting pipe to a chest farther away than the one at the end.
+            VoxelWorld world = PipeLine(out Inventory from, out Inventory to);
+            var sorter = new Vector3Int(4, 13, 0);
+            world.SetBlock(sorter, Blocks.SortingPipe);
+            for (int y = 14; y <= 20; y++) world.SetBlock(new Vector3Int(4, y, 0), Blocks.Pipe);
+            world.SetBlock(new Vector3Int(4, 21, 0), Blocks.Chest);
+            Inventory sorted = world.GetContainer(new Vector3Int(4, 21, 0));
+
+            from.Set(0, new ItemStack(Blocks.Sand, 3));
+            Run(world, 8f);
+            Assert.AreEqual(3, to[0].Count, "without a list it is a normal pipe, so the nearest chest wins");
+
+            world.ToggleFilter(sorter, Blocks.Iron);
+            from.Set(0, new ItemStack(Blocks.Sand, 3));
+            from.Set(1, new ItemStack(Blocks.Iron, 4));
+            Run(world, 12f);
+            Assert.AreEqual(6, to[0].Count);
+            Assert.IsTrue(to[1].IsEmpty);
+            Assert.AreEqual(Blocks.Iron, sorted[0].Id);
+            Assert.AreEqual(4, sorted[0].Count);
+            Assert.IsTrue(sorted[1].IsEmpty);
+
+            // With no room left in its own chest, iron goes on to the other one.
+            for (int i = 0; i < sorted.Size; i++) sorted.Set(i, new ItemStack(Blocks.Iron, Inventory.MaxStack));
+            from.Set(0, new ItemStack(Blocks.Iron, 1));
+            Run(world, 8f);
+            Assert.AreEqual(1, to[1].Count);
+
+            world.ToggleFilter(sorter, Blocks.Iron);
+            Assert.AreEqual(0, world.GetPipe(sorter).Filter.Count);
+        }
+
+        [Test]
+        public void SortingPipe_TakesOnlyListedItemsOutOfAChest()
+        {
+            VoxelWorld world = PipeLine(out _, out Inventory to);
+            var first = new Vector3Int(1, 12, 0);
+            world.SetBlock(first, Blocks.SortingPipe);
+            world.TogglePull(first, SideToward(Vector3Int.left));
+            world.ToggleFilter(first, Blocks.Log);
+            world.ToggleFilter(first, Blocks.Dirt);
+            Inventory from = world.GetContainer(new Vector3Int(0, 12, 0));
+            from.Set(0, new ItemStack(Blocks.Sand, 2));
+            from.Set(1, new ItemStack(Blocks.Log, 2));
+            from.Set(2, new ItemStack(Blocks.Dirt, 2));
+            Run(world, 8f);
+            Assert.AreEqual(2, from[0].Count);
+            Assert.AreEqual(2, to[0].Count);
+            Assert.AreEqual(2, to[1].Count);
+            Assert.IsTrue(from[1].IsEmpty && from[2].IsEmpty);
+        }
+
+        [Test]
+        public void SortingPipe_KeepsItsListAndItemsKeepTheirWayAfterSaving()
+        {
+            VoxelWorld world = PipeLine(out Inventory from, out Inventory _);
+            var sorter = new Vector3Int(4, 13, 0);
+            world.SetBlock(sorter, Blocks.SortingPipe);
+            for (int y = 14; y <= 20; y++) world.SetBlock(new Vector3Int(4, y, 0), Blocks.Pipe);
+            world.SetBlock(new Vector3Int(4, 21, 0), Blocks.Chest);
+            world.ToggleFilter(sorter, Blocks.Iron);
+            world.ToggleFilter(sorter, Blocks.Brick);
+            from.Set(0, new ItemStack(Blocks.Iron, 1));
+            // Save when it is just past the sorting pipe, where the wrong chest is nearer.
+            for (int i = 0; i < 200 && world.GetPipe(new Vector3Int(4, 14, 0)).Items.Count == 0; i++) world.Pipes.Tick(0.05f);
+            Assert.AreEqual(1, world.GetPipe(new Vector3Int(4, 14, 0)).Items.Count);
+
+            var looks = new BlockLooks();
+            var stream = new MemoryStream();
+            ChunkCodec.Write(stream, world.GetChunk(Vector2Int.zero), looks);
+            stream.Position = 0;
+            var loaded = new VoxelWorld((chunk, coord) =>
+            {
+                if (coord == Vector2Int.zero) ChunkCodec.Read(stream, chunk, looks);
+            });
+            CollectionAssert.AreEqual(new[] { Blocks.Iron, Blocks.Brick }, loaded.GetPipe(sorter).Filter);
+            Run(loaded, 5f);
+            Assert.AreEqual(1, loaded.GetContainer(new Vector3Int(4, 21, 0))[0].Count);
         }
     }
 }

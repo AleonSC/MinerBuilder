@@ -8,7 +8,7 @@ Open the folder in Unity Hub, open `Assets/Scenes/Game.unity`, press Play.
 |---|---|
 | WASD, Shift, Space | Move, sprint, jump |
 | Hold left mouse | Mine |
-| Right mouse | Place, open a chest or machine, or switch a pipe's end |
+| Right mouse | Place, open a chest, machine or sorting pipe, or switch a pipe's end |
 | 1-9 or scroll | Pick a hotbar slot |
 | E | Make things |
 | C | Take out or put away the chisel |
@@ -27,7 +27,7 @@ Cut voxels go into your hotbar, and 4,096 of them make a whole block again. The 
 Press E to make a chest from 4 logs. Place it and right-click it to open it. It has 27 slots.
 
 - Click a pile to move it to the other side. Right-click to move one block. Drag to put a pile in a certain slot.
-- Hold Shift to place a block against a chest, a machine or a pipe's end instead of using it.
+- Hold Shift to place a block against a chest, a machine, a sorting pipe or a pipe's end instead of using it.
 - Mining a chest takes everything in it along, so it only works if you have room for all of it.
 - Chests can't be chiselled.
 
@@ -42,6 +42,14 @@ Press E to make 4 pipes from 1 stone. Pipes join up with every pipe and chest ne
 - Nothing is taken out unless there is room for it somewhere on the line.
 - If a chest disappears while items are on their way to it, they look for another one or wait in the pipe.
 - Mining a pipe gives you what was in it. Pipes can't be chiselled.
+
+### Sorting pipes
+
+Press E to make 4 sorting pipes from 1 iron. Right-click the box in the middle of one to choose up to 9 kinds of items. Only those can go in. With an empty list it works like a normal pipe.
+
+- **Sort into chests:** put a sorting pipe on the branch to each chest. Listed items go there first, even if another chest is nearer.
+- **Leftovers:** a chest on the line without a sorting pipe gets everything else. It also gets listed items when their own chest is full.
+- **Take only some items out:** put a sorting pipe right at the chest and switch its end to take items out.
 
 ## Machines
 
@@ -94,5 +102,4 @@ Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, s
 
 ## Where later features plug in
 
-- **Pipes that sort:** `PipeNetwork.ChooseExit` picks where an item goes.
 - **Power or bigger machines:** `VoxelWorld.Tick` runs everything that works by itself, and `Machine.Burn` is where fuel is used.

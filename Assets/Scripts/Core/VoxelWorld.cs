@@ -141,10 +141,19 @@ namespace MinerBuilder
             BlockChanged?.Invoke(p);
         }
 
+        /// <summary>Adds an item to what a sorting pipe lets through, or takes it off the list again.</summary>
+        public void ToggleFilter(Vector3Int p, ushort id)
+        {
+            List<ushort> filter = GetPipe(p).Filter;
+            if (!filter.Remove(id)) filter.Add(id);
+            MarkUnsaved(p);
+            BlockChanged?.Invoke(p);
+        }
+
         public CarvedBlock GetPipeFrame(Vector3Int p)
         {
             JoinedSides(p, out int joined, out int ends);
-            return pipeShapes.Frame(joined, ends, GetPipe(p).Pulls & ends);
+            return pipeShapes.Frame(joined, ends, GetPipe(p).Pulls & ends, Blocks.Get(GetBlock(p)).IsSorter);
         }
 
         /// <summary>The voxels to touch and aim at, or null if the block is a full cube or air.</summary>
@@ -154,7 +163,7 @@ namespace MinerBuilder
             if (id == Blocks.Carved) return GetCarved(p);
             if (!Blocks.Get(id).IsPipe) return null;
             JoinedSides(p, out int joined, out int ends);
-            return pipeShapes.Body(joined, ends, GetPipe(p).Pulls & ends);
+            return pipeShapes.Body(joined, ends, GetPipe(p).Pulls & ends, Blocks.Get(id).IsSorter);
         }
 
         void JoinedSides(Vector3Int p, out int joined, out int ends)

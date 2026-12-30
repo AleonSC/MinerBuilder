@@ -6,6 +6,7 @@ namespace MinerBuilder
     /// <summary>
     /// Moves items through pipes. An end that pulls takes a block out of its chest at a steady pace, as
     /// long as some other chest on the line has room. Items go to the nearest chest that can take them.
+    /// Sorting pipes only let listed items in, and chests behind one that lists the item come first.
     /// Machines count as chests here, except that they only take what they can use and only give what they made.
     /// </summary>
     public sealed class PipeNetwork
@@ -28,12 +29,12 @@ namespace MinerBuilder
         readonly List<(Vector3Int Position, PipeItem Item)> moving = new List<(Vector3Int, PipeItem)>();
         // The items heading for each chest.
         readonly Dictionary<Vector3Int, List<PipeItem>> heading = new Dictionary<Vector3Int, List<PipeItem>>();
-        // Where the pipes lead from a place, kept until one of the pipes or chests found on the way changes.
-        readonly Dictionary<Vector3Int, List<Exit>> knownExits = new Dictionary<Vector3Int, List<Exit>>();
+        // Where the pipes lead for one kind of item from a place, kept until one of the pipes or chests found on the way changes.
+        readonly Dictionary<(Vector3Int Start, ushort Id), List<Exit>> knownExits = new Dictionary<(Vector3Int, ushort), List<Exit>>();
         readonly HashSet<Vector3Int> searched = new HashSet<Vector3Int>();
         // Scratch space for one search at a time.
         readonly HashSet<Vector3Int> seen = new HashSet<Vector3Int>();
-        readonly Queue<(Vector3Int Position, int FirstSide)> open = new Queue<(Vector3Int, int)>();
+        readonly Queue<(Vector3Int Position, int FirstSide, bool Sorted)> open = new Queue<(Vector3Int, int, bool)>();
         readonly Dictionary<ushort, int> arriving = new Dictionary<ushort, int>();
         readonly HashSet<ushort> tried = new HashSet<ushort>();
 
@@ -104,14 +105,14 @@ namespace MinerBuilder
             Vector3Int source = position + ChunkMesher.Directions[side];
             Inventory chest = world.GetContainer(source);
             bool fromMachine = world.GetMachine(source) != null;
-            if (chest == null || FindExits(position).Count == 0) return;
+            if (chest == null) return;
 
             tried.Clear();
             for (int slot = 0; slot < chest.Size; slot++)
             {
                 ItemStack stack = chest[slot];
                 if (fromMachine && slot != Machine.Output) continue;
-                if (stack.IsEmpty || !tried.Add(stack.Id)) continue;
+                if (stack.IsEmpty || !pipe.LetsIn(stack.Id) || !tried.Add(stack.Id)) continue;
                 stack.Voxels = Mathf.Min(stack.Voxels, CarvedBlock.Volume);
 
                 var item = new PipeItem { Stack = stack, From = side, Source = source };
@@ -180,42 +181,53 @@ namespace MinerBuilder
             item.Progress = 0f;
         }
 
-        /// <summary>Points the item at the nearest exit with room for it and everything else heading there.</summary>
+        /// <summary>Points the item at the chest it was heading for, or else at the first other one with room.</summary>
         bool ChooseExit(Vector3Int position, PipeItem item)
         {
-            foreach (Exit exit in FindExits(position))
-            {
-                if (exit.Container == item.Source) continue;
-                arriving.Clear();
-                arriving[item.Stack.Id] = item.Stack.Voxels;
-                foreach (PipeItem other in HeadingFor(exit.Container))
-                {
-                    if (other == item || other.Stack.IsEmpty) continue;
-                    arriving.TryGetValue(other.Stack.Id, out int before);
-                    arriving[other.Stack.Id] = before + other.Stack.Voxels;
-                }
-                Machine machine = world.GetMachine(exit.Container);
-                if (!(machine?.WantsFromPipes(arriving) ?? world.GetContainer(exit.Container).HasRoomFor(arriving))) continue;
-                item.To = exit.FirstSide;
-                SetTarget(item, exit.Container);
-                return true;
-            }
+            List<Exit> exits = FindExits(position, item.Stack.Id);
+            if (item.Target.HasValue)
+                foreach (Exit exit in exits)
+                    if (exit.Container == item.Target.Value && TryHead(item, exit)) return true;
+
+            foreach (Exit exit in exits)
+                if (TryHead(item, exit)) return true;
             SetTarget(item, null);
             return false;
         }
 
-        /// <summary>Lists every chest the pipes lead into from here, nearest first.</summary>
-        List<Exit> FindExits(Vector3Int start)
+        /// <summary>Picks this exit if there is room for the item and everything else heading there.</summary>
+        bool TryHead(PipeItem item, Exit exit)
         {
-            if (knownExits.TryGetValue(start, out List<Exit> exits)) return exits;
+            if (exit.Container == item.Source) return false;
+            arriving.Clear();
+            arriving[item.Stack.Id] = item.Stack.Voxels;
+            foreach (PipeItem other in HeadingFor(exit.Container))
+            {
+                if (other == item || other.Stack.IsEmpty) continue;
+                arriving.TryGetValue(other.Stack.Id, out int before);
+                arriving[other.Stack.Id] = before + other.Stack.Voxels;
+            }
+
+            Machine machine = world.GetMachine(exit.Container);
+            if (!(machine?.WantsFromPipes(arriving) ?? world.GetContainer(exit.Container).HasRoomFor(arriving))) return false;
+            item.To = exit.FirstSide;
+            SetTarget(item, exit.Container);
+            return true;
+        }
+
+        /// <summary>Lists every chest the pipes lead this item into from here. Sorted ones first, then nearest first.</summary>
+        List<Exit> FindExits(Vector3Int start, ushort id)
+        {
+            if (knownExits.TryGetValue((start, id), out List<Exit> exits)) return exits;
             exits = new List<Exit>();
+            int sortedExits = 0;
             seen.Clear();
             open.Clear();
             seen.Add(start);
-            open.Enqueue((start, PipeItem.Undecided));
+            open.Enqueue((start, PipeItem.Undecided, false));
             while (open.Count > 0)
             {
-                (Vector3Int position, int firstSide) = open.Dequeue();
+                (Vector3Int position, int firstSide, bool sorted) = open.Dequeue();
                 for (int side = 0; side < 6; side++)
                 {
                     Vector3Int next = position + ChunkMesher.Directions[side];
@@ -224,17 +236,21 @@ namespace MinerBuilder
                     if (block.IsPipe)
                     {
                         searched.Add(next);
-                        if (seen.Add(next)) open.Enqueue((next, first));
+                        Pipe pipe = world.GetPipe(next);
+                        if (pipe.LetsIn(id) && seen.Add(next)) open.Enqueue((next, first, sorted || pipe.Filter.Count > 0));
                     }
                     else if (block.Slots > 0)
                     {
                         searched.Add(next);
-                        if (!world.PullsFrom(position, side)) exits.Add(new Exit { Container = next, FirstSide = first });
+                        if (world.PullsFrom(position, side)) continue;
+                        var exit = new Exit { Container = next, FirstSide = first };
+                        if (sorted) exits.Insert(sortedExits++, exit);
+                        else exits.Add(exit);
                     }
                 }
             }
             searched.Add(start);
-            knownExits.Add(start, exits);
+            knownExits.Add((start, id), exits);
             return exits;
         }
     }

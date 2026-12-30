@@ -7,7 +7,8 @@ namespace MinerBuilder
 {
     /// <summary>
     /// The item screen. Right-clicking a chest or machine opens it with the slots in there, E opens it
-    /// with the things you can make. The hotbar is always below.
+    /// with the things you can make. On a sorting pipe it shows what the pipe lets through. The hotbar is
+    /// always below.
     /// </summary>
     public sealed class StorageMenu : MonoBehaviour
     {
@@ -16,6 +17,7 @@ namespace MinerBuilder
         const float SlotStep = 92f;
         const string ChestHint = "Click to move a pile   Right click to move one   Drag to rearrange";
         const string MachineHint = "Click to move a pile   Right click to move one";
+        const string FilterHint = "Click an item in your hotbar to add it   Click it above to remove it";
         const string MakeHint = "Drag to rearrange your hotbar";
 
         sealed class RecipeRow
@@ -32,14 +34,19 @@ namespace MinerBuilder
         readonly List<ItemSlot> hotbarSlots = new List<ItemSlot>();
         readonly List<ItemSlot> chestSlots = new List<ItemSlot>();
         readonly ItemSlot[] machineSlots = new ItemSlot[Machine.Slots];
+        // Never holds anything. It gives the filter slots something to be bound to.
+        readonly Inventory filterView = new Inventory(Columns);
+        readonly List<ItemSlot> filterSlots = new List<ItemSlot>();
         readonly List<RecipeRow> recipeRows = new List<RecipeRow>();
-        GameObject screen, chestPage, machinePage, makePage;
+        GameObject screen, chestPage, machinePage, filterPage, makePage;
         UnityEngine.UI.Text title, status, machineHelp;
         RectTransform progressFill, fuelFill;
         BlockIcon ghost;
         // The slots that are open, of a chest or a machine. Null on the Make page.
         Inventory chest;
         Machine machine;
+        // The sorting pipe that is open.
+        Vector3Int? sorter;
         ItemSlot hovered, dragged;
 
         void Start()
@@ -49,12 +56,12 @@ namespace MinerBuilder
             Ui.EnsureEventSystem();
             Build();
             screen.SetActive(false);
-            interactor.ContainerOpened += OpenBlock;
+            interactor.BlockOpened += OpenBlock;
         }
 
         void OnDestroy()
         {
-            interactor.ContainerOpened -= OpenBlock;
+            interactor.BlockOpened -= OpenBlock;
             Listen(false);
         }
 
@@ -68,12 +75,17 @@ namespace MinerBuilder
                 if (keyboard.eKey.wasPressedThisFrame || keyboard.escapeKey.wasPressedThisFrame) Close();
                 else if (machine != null) ShowTimers();
             }
-            else if (player.HasControl && keyboard.eKey.wasPressedThisFrame) Open(null, null, "Make");
+            else if (player.HasControl && keyboard.eKey.wasPressedThisFrame)
+            {
+                sorter = null;
+                Open(null, null, "Make");
+            }
         }
 
         void OpenBlock(Vector3Int block)
         {
             ushort id = worldView.World.GetBlock(block);
+            sorter = Blocks.Get(id).IsSorter ? block : (Vector3Int?)null;
             machineHelp.text = DescribeMachine(id);
             Open(worldView.World.GetContainer(block), worldView.World.GetMachine(block), Blocks.Get(id).Name);
         }
@@ -85,7 +97,8 @@ namespace MinerBuilder
             title.text = heading;
             chestPage.SetActive(chest != null && machine == null);
             machinePage.SetActive(machine != null);
-            makePage.SetActive(chest == null);
+            filterPage.SetActive(sorter.HasValue);
+            makePage.SetActive(chest == null && !sorter.HasValue);
             for (int i = 0; i < chestSlots.Count; i++)
             {
                 bool used = chest != null && machine == null && i < chest.Size;
@@ -124,6 +137,12 @@ namespace MinerBuilder
 
         void OnClicked(ItemSlot slot, PointerEventData data)
         {
+            if (sorter.HasValue)
+            {
+                if (slot.Inventory != filterView) AddToFilter(slot.Inventory[slot.Index].Id);
+                else if (slot.Index < Filter.Count) ChangeFilter(Filter[slot.Index]);
+                return;
+            }
             if (chest == null) return;
             Inventory other = slot.Inventory == chest ? interactor.Inventory : chest;
             if (data.button == PointerEventData.InputButton.Left) slot.Inventory.MoveTo(slot.Index, other, int.MaxValue);
@@ -154,8 +173,22 @@ namespace MinerBuilder
 
         void OnDropped(ItemSlot slot, PointerEventData data)
         {
-            if (dragged != null && data.button == PointerEventData.InputButton.Left)
-                dragged.Inventory.DropOnto(dragged.Index, slot.Inventory, slot.Index);
+            if (dragged == null || data.button != PointerEventData.InputButton.Left) return;
+            if (slot.Inventory == filterView) AddToFilter(dragged.Inventory[dragged.Index].Id);
+            else dragged.Inventory.DropOnto(dragged.Index, slot.Inventory, slot.Index);
+        }
+
+        List<ushort> Filter => worldView.World.GetPipe(sorter.Value).Filter;
+
+        void AddToFilter(ushort id)
+        {
+            if (id != Blocks.Air && !Filter.Contains(id) && Filter.Count < filterSlots.Count) ChangeFilter(id);
+        }
+
+        void ChangeFilter(ushort id)
+        {
+            worldView.World.ToggleFilter(sorter.Value, id);
+            Refresh();
         }
 
         void StopDragging()
@@ -195,6 +228,16 @@ namespace MinerBuilder
             for (int i = 0; i < most; i++) chestSlots.Add(AddSlot(chestPage.transform, i % Columns, 192f - i / Columns * SlotStep));
 
             BuildMachinePage(panel);
+
+            filterPage = AddPage("Filter", panel);
+            Ui.AddText("Filter Label", filterPage.transform, Ui.Center, new Vector2(0f, 192f), new Vector2(820f, 60f), 24, TextAnchor.MiddleLeft).text =
+                "Only lets these through. While it is empty, everything can pass.";
+            for (int i = 0; i < Columns; i++)
+            {
+                ItemSlot slot = AddSlot(filterPage.transform, i, 100f);
+                slot.Bind(filterView, i);
+                filterSlots.Add(slot);
+            }
 
             makePage = AddPage("Make", panel);
             for (int i = 0; i < Recipe.All.Count; i++)
@@ -295,6 +338,11 @@ namespace MinerBuilder
         {
             foreach (ItemSlot slot in hotbarSlots) Show(slot, slot.Inventory[slot.Index]);
             for (int i = 0; chest != null && i < chest.Size; i++) Show(machine != null ? machineSlots[i] : chestSlots[i], chest[i]);
+            for (int i = 0; sorter.HasValue && i < filterSlots.Count; i++)
+            {
+                ushort id = FilterItem(i);
+                filterSlots[i].ShowKind(id, worldView.Atlas, LookOf(id));
+            }
             foreach (RecipeRow row in recipeRows)
             {
                 Show(row.Icon, row.Recipe.Makes);
@@ -302,8 +350,12 @@ namespace MinerBuilder
             }
 
             ItemStack pointed = hovered != null ? hovered.Inventory[hovered.Index] : default;
-            status.text = !pointed.IsEmpty ? Describe(pointed) : machine != null ? MachineHint : chest != null ? ChestHint : MakeHint;
+            ushort listed = sorter.HasValue && hovered != null && hovered.Inventory == filterView ? FilterItem(hovered.Index) : Blocks.Air;
+            status.text = !pointed.IsEmpty ? Describe(pointed) : listed != Blocks.Air ? Blocks.Get(listed).Name
+                : sorter.HasValue ? FilterHint : machine != null ? MachineHint : chest != null ? ChestHint : MakeHint;
         }
+
+        ushort FilterItem(int index) => index < Filter.Count ? Filter[index] : Blocks.Air;
 
         void Show(ItemSlot slot, ItemStack stack) => slot.Show(stack, worldView.Atlas, LookOf(stack.Id));
 

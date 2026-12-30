@@ -14,6 +14,7 @@ namespace MinerBuilder
         // Set for things that aren't full cubes: their surface, in the space from 0 to 1, and the look it was made with.
         MeshData shape;
         BlockLook shapeLook;
+        ushort shapeBlock;
 
         public override Texture mainTexture => texture != null ? texture : base.mainTexture;
 
@@ -31,16 +32,17 @@ namespace MinerBuilder
             MeshData before = shape;
             Show(atlas.Texture, ChunkMesher.TileRect(look.Top), ChunkMesher.TileRect(look.Side));
             if (!Blocks.Get(block).IsPipe) return;
-            if (before != null && shapeLook == look)
+            if (before != null && shapeLook == look && shapeBlock == block)
             {
                 shape = before;
                 return;
             }
             shapeLook = look;
+            shapeBlock = block;
             // A straight piece with a ring at both ends.
             const int leftAndRight = (1 << 2) | (1 << 3);
             shape = new MeshData();
-            ChunkMesher.AddShape(shape, new PipeShapes().Frame(leftAndRight, leftAndRight, leftAndRight), look);
+            ChunkMesher.AddShape(shape, new PipeShapes().Frame(leftAndRight, leftAndRight, leftAndRight, Blocks.Get(block).IsSorter), look);
         }
 
         protected override void OnPopulateMesh(UnityEngine.UI.VertexHelper vh)

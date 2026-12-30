@@ -57,6 +57,13 @@ namespace MinerBuilder
             frame.raycastTarget = true;
         }
 
+        /// <summary>Shows only what kind of item it is, without an amount.</summary>
+        public void ShowKind(ushort id, BlockAtlas atlas, BlockLook look)
+        {
+            Show(id == Blocks.Air ? default : new ItemStack(id, 1), atlas, look);
+            count.text = "";
+        }
+
         public void Show(ItemStack stack, BlockAtlas atlas, BlockLook look)
         {
             icon.enabled = !stack.IsEmpty;

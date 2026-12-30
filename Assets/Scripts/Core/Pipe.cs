@@ -17,7 +17,8 @@ namespace MinerBuilder
         public float Progress;
         /// <summary>The chest it was taken from. It never goes back in there.</summary>
         public Vector3Int Source;
-        /// <summary>The chest it is heading for, so others know that space is taken. Not saved.</summary>
+        /// <summary>The chest it is heading for, so others know that space is taken. It only looks for
+        /// another one if this one can't take it any more.</summary>
         public Vector3Int? Target;
         /// <summary>Seconds until it looks for a way again.</summary>
         public float Wait;
@@ -41,9 +42,14 @@ namespace MinerBuilder
         public int Pulls;
         /// <summary>Seconds until it takes something again.</summary>
         public float PullWait;
+        /// <summary>For sorting pipes, the only items that may come in. Empty lets everything in.</summary>
+        public readonly List<ushort> Filter = new List<ushort>();
         public readonly List<PipeItem> Items = new List<PipeItem>();
 
-        public bool IsIdle => Pulls == 0 && Items.Count == 0;
+        /// <summary>True if there is nothing to do and nothing to save.</summary>
+        public bool IsIdle => Pulls == 0 && Items.Count == 0 && Filter.Count == 0;
+
+        public bool LetsIn(ushort id) => Filter.Count == 0 || Filter.Contains(id);
 
         public void Write(BinaryWriter writer)
         {
@@ -55,13 +61,17 @@ namespace MinerBuilder
                 writer.Write((byte)item.From);
                 writer.Write((sbyte)item.To);
                 writer.Write(item.Progress);
-                writer.Write(item.Source.x);
-                writer.Write(item.Source.y);
-                writer.Write(item.Source.z);
+                WritePosition(writer, item.Source);
+                writer.Write(item.Target.HasValue);
+                if (item.Target.HasValue) WritePosition(writer, item.Target.Value);
             }
+
+            writer.Write((byte)Filter.Count);
+            foreach (ushort id in Filter) writer.Write(Blocks.Get(id).Name);
         }
 
-        public static Pipe Read(BinaryReader reader)
+        /// <param name="hasFilter">False for saves from before pipes could sort.</param>
+        public static Pipe Read(BinaryReader reader, bool hasFilter)
         {
             var pipe = new Pipe { Pulls = reader.ReadByte() & 63 };
             int count = reader.ReadInt32();
@@ -73,12 +83,27 @@ namespace MinerBuilder
                     From = reader.ReadByte(),
                     To = reader.ReadSByte(),
                     Progress = reader.ReadSingle(),
-                    Source = new Vector3Int(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32()),
+                    Source = ReadPosition(reader),
                 };
+                if (hasFilter && reader.ReadBoolean()) item.Target = ReadPosition(reader);
                 if (item.From > 5 || item.To < PipeItem.Undecided || item.To > 5) throw new InvalidDataException("The chunk file is damaged.");
                 if (!item.Stack.IsEmpty) pipe.Items.Add(item);
             }
+
+            int listed = hasFilter ? reader.ReadByte() : 0;
+            for (int i = 0; i < listed; i++)
+                if (Blocks.TryFind(reader.ReadString(), out ushort id)) pipe.Filter.Add(id);
             return pipe;
         }
+
+        static void WritePosition(BinaryWriter writer, Vector3Int position)
+        {
+            writer.Write(position.x);
+            writer.Write(position.y);
+            writer.Write(position.z);
+        }
+
+        static Vector3Int ReadPosition(BinaryReader reader) =>
+            new Vector3Int(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32());
     }
 }

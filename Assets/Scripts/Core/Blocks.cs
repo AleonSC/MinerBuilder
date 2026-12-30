@@ -23,6 +23,9 @@ namespace MinerBuilder
         /// <summary>True for blocks that carry items. Their shape comes from <see cref="PipeShapes"/>.</summary>
         public bool IsPipe;
 
+        /// <summary>True for pipes that only let chosen items through. See <see cref="Pipe.Filter"/>.</summary>
+        public bool IsSorter;
+
         public bool Mineable => Solid && Hardness >= 0f;
         /// <summary>True if it fills its whole space and hides what is behind it.</summary>
         public bool Opaque => Solid && !IsPipe;
@@ -52,6 +55,7 @@ namespace MinerBuilder
         public const ushort Iron = 14;
         public const ushort CrushedIron = 15;
         public const ushort Brick = 16;
+        public const ushort SortingPipe = 17;
         /// <summary>Marks a place that holds a <see cref="CarvedBlock"/>. Never an item.</summary>
         public const ushort Carved = ushort.MaxValue;
 
@@ -82,6 +86,7 @@ namespace MinerBuilder
             Define(Iron, "Iron", 2.0f, "iron");
             Define(CrushedIron, "Crushed Iron", 0.6f, "crushed_iron");
             Define(Brick, "Brick", 1.2f, "brick");
+            Define(SortingPipe, "Sorting Pipe", 0.3f, "sorting_pipe", isPipe: true, isSorter: true);
         }
 
         public static BlockType Get(ushort id) => id == Carved ? carved : types[id];
@@ -95,7 +100,7 @@ namespace MinerBuilder
         }
 
         static void Define(ushort id, string name, float hardness, string side,
-            string top = null, string bottom = null, ushort drop = Air, int slots = 0, bool isPipe = false, bool isMachine = false, float burns = 0f)
+            string top = null, string bottom = null, ushort drop = Air, int slots = 0, bool isPipe = false, bool isMachine = false, float burns = 0f, bool isSorter = false)
         {
             if (id != types.Count)
                 throw new System.InvalidOperationException($"Block '{name}' must be defined in id order.");
@@ -109,6 +114,7 @@ namespace MinerBuilder
                 Slots = isMachine ? Machine.Slots : slots,
                 IsPipe = isPipe,
                 IsMachine = isMachine,
+                IsSorter = isSorter,
                 Burns = burns,
                 Side = Texture(side),
                 Top = Texture(top ?? side),
