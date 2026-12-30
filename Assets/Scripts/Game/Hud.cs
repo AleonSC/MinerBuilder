@@ -2,21 +2,21 @@ using UnityEngine;
 
 namespace MinerBuilder
 {
-    /// <summary>Crosshair, hotbar, mining bar and messages. Builds its own canvas.</summary>
+    /// <summary>Crosshair, hotbar, mining bar and save warnings. Builds its own canvas.</summary>
     public sealed class Hud : MonoBehaviour
     {
         const float SlotSize = 72f;
         const float SlotGap = 6f;
 
         [SerializeField] WorldView worldView;
-        [SerializeField] PlayerController player;
         [SerializeField] BlockInteractor interactor;
+        [SerializeField] WorldSaver saver;
 
         readonly UnityEngine.UI.Image[] frames = new UnityEngine.UI.Image[BlockInteractor.HotbarSize];
         readonly BlockIcon[] icons = new BlockIcon[BlockInteractor.HotbarSize];
         readonly UnityEngine.UI.Text[] counts = new UnityEngine.UI.Text[BlockInteractor.HotbarSize];
         UnityEngine.UI.Text itemName;
-        UnityEngine.UI.Text help;
+        UnityEngine.UI.Text problem;
         RectTransform miningBar;
         RectTransform miningFill;
 
@@ -47,7 +47,7 @@ namespace MinerBuilder
 
             miningBar.gameObject.SetActive(interactor.MiningProgress > 0f);
             miningFill.anchorMax = new Vector2(interactor.MiningProgress, 1f);
-            help.enabled = !player.HasControl && !player.InMenu;
+            problem.text = saver.Problem;
         }
 
         void RefreshSlots()
@@ -85,8 +85,7 @@ namespace MinerBuilder
             }
 
             itemName = AddText("Item Name", transform, Ui.Bottom, new Vector2(0f, 125f), new Vector2(600f, 40f), 26, TextAnchor.MiddleCenter);
-            help = AddText("Help", transform, Ui.Center, new Vector2(0f, 200f), new Vector2(900f, 200f), 30, TextAnchor.MiddleCenter);
-            help.text = "Click to play\n\nWASD move   Shift sprint   Space jump\nHold left mouse to mine   Right mouse to place\n1-9 or scroll to pick a block   F to change how blocks look\nEsc to free the mouse";
+            problem = AddText("Save Problem", transform, new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(1500f, 70f), 26, TextAnchor.MiddleCenter);
         }
 
         /// <summary>Text with a shadow, so it stays readable over the world.</summary>

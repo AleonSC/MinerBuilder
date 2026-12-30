@@ -83,6 +83,18 @@ namespace MinerBuilder
             return true;
         }
 
+        /// <summary>True if nothing solid is inside the box.</summary>
+        public static bool IsFree(VoxelWorld world, Bounds box)
+        {
+            Vector3Int from = Vector3Int.FloorToInt(box.min);
+            Vector3Int to = Vector3Int.FloorToInt(box.max);
+            for (int y = from.y; y <= to.y; y++)
+            for (int z = from.z; z <= to.z; z++)
+            for (int x = from.x; x <= to.x; x++)
+                if (world.IsSolid(x, y, z)) return false;
+            return true;
+        }
+
         static float Sweep(VoxelWorld world, Bounds box, int axis, float distance)
         {
             if (distance == 0f) return 0f;

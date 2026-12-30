@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -8,7 +9,7 @@ namespace MinerBuilder
     [DefaultExecutionOrder(-100)]
     public sealed class WorldView : MonoBehaviour
     {
-        [SerializeField] int seed = 1337;
+        [SerializeField, Tooltip("Seed for new worlds. 0 picks a random one.")] int newWorldSeed;
         [SerializeField, Range(2, 16)] int viewRadius = 6;
         [SerializeField, Range(1, 8)] int chunksPerFrame = 2;
         [SerializeField, Range(1, 32)] int restylesPerFrame = 3;
@@ -24,19 +25,21 @@ namespace MinerBuilder
         Material material;
 
         public VoxelWorld World { get; private set; }
+        public WorldFolder Folder { get; private set; }
+        public WorldState State { get; private set; }
+        /// <summary>False if this world's save couldn't be read, so writing would destroy it.</summary>
+        public bool CanSave { get; private set; }
         public BlockLooks Looks { get; private set; }
         public BlockAtlas Atlas { get; private set; }
 
         void Awake()
         {
-            World = new VoxelWorld(new TerrainGenerator(seed).Generate);
-            World.BlockChanged += OnBlockChanged;
-
             Looks = new BlockLooks();
             Atlas = new BlockAtlas();
             LookStore.Load(Looks, Atlas);
             Atlas.Apply();
             Looks.CurrentChanged += OnCurrentLookChanged;
+            OpenWorld();
             material = new Material(blockMaterial) { mainTexture = Atlas.Texture };
 
             for (int z = -viewRadius; z <= viewRadius; z++)
@@ -46,6 +49,59 @@ namespace MinerBuilder
                 if (offset.sqrMagnitude <= viewRadius * viewRadius) loadOrder.Add(offset);
             }
             loadOrder.Sort((a, b) => a.sqrMagnitude.CompareTo(b.sqrMagnitude));
+        }
+
+        // Comes after the looks are loaded, because saved blocks refer to them.
+        void OpenWorld()
+        {
+            Folder = new WorldFolder(WorldList.PathOf(WorldList.Current), Looks);
+            CanSave = true;
+            try
+            {
+                State = Folder.LoadState();
+            }
+            catch (Exception e) when (WorldFolder.IsFileProblem(e))
+            {
+                Debug.LogError($"Couldn't read {WorldList.Current}: {e}");
+                CanSave = false;
+            }
+
+            State ??= new WorldState { Seed = newWorldSeed != 0 ? newWorldSeed : new System.Random().Next(1, int.MaxValue) };
+            var terrain = new TerrainGenerator(State.Seed);
+            World = new VoxelWorld((chunk, coord) =>
+            {
+                if (!LoadChunk(chunk, coord)) terrain.Generate(chunk, coord);
+            });
+            World.BlockChanged += OnBlockChanged;
+        }
+
+        bool LoadChunk(Chunk chunk, Vector2Int coord)
+        {
+            if (!CanSave) return false;
+            try
+            {
+                return Folder.TryLoadChunk(coord, chunk);
+            }
+            catch (Exception e) when (WorldFolder.IsFileProblem(e))
+            {
+                Debug.LogError($"Couldn't read chunk {coord}, so it goes back to untouched terrain. {e}");
+                KeepDamagedChunk(coord);
+                return false;
+            }
+        }
+
+        void KeepDamagedChunk(Vector2Int coord)
+        {
+            try
+            {
+                Folder.SetAsideChunk(coord);
+            }
+            catch (Exception e) when (WorldFolder.IsFileProblem(e))
+            {
+                // Without a copy, saving could overwrite the only version of that chunk.
+                Debug.LogError($"Couldn't copy chunk {coord} either, so saving is off. {e}");
+                CanSave = false;
+            }
         }
 
         void OnDestroy()

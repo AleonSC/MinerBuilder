@@ -1,5 +1,7 @@
 using System;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 
 namespace MinerBuilder
 {
@@ -15,6 +17,13 @@ namespace MinerBuilder
 
         public static readonly Vector2 Center = new Vector2(0.5f, 0.5f);
         public static readonly Vector2 Bottom = new Vector2(0.5f, 0f);
+
+        /// <summary>Buttons need one of these in the scene to notice the mouse.</summary>
+        public static void EnsureEventSystem()
+        {
+            if (EventSystem.current == null)
+                new GameObject("Event System", typeof(EventSystem), typeof(InputSystemUIInputModule));
+        }
 
         public static Canvas AddCanvas(GameObject owner, int order)
         {

@@ -1,0 +1,90 @@
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+
+namespace MinerBuilder
+{
+    /// <summary>
+    /// Reads and writes one chunk. A chunk starts with a list of the block and look names it uses,
+    /// then stores each block as a position in that list, compressed.
+    /// </summary>
+    public static class ChunkCodec
+    {
+        const byte Version = 1;
+        const int BlockCount = Chunk.Size * Chunk.Size * Chunk.Height;
+
+        public static void Write(Stream stream, Chunk chunk, BlockLooks looks)
+        {
+            var palette = new Dictionary<int, ushort>();
+            var names = new List<(ushort Block, byte Look)>();
+            var cells = new ushort[BlockCount];
+
+            int cell = 0;
+            for (int y = 0; y < Chunk.Height; y++)
+            for (int z = 0; z < Chunk.Size; z++)
+            for (int x = 0; x < Chunk.Size; x++)
+            {
+                ushort block = chunk[x, y, z];
+                byte look = chunk.GetLook(x, y, z);
+                int key = (block << 8) | look;
+                if (!palette.TryGetValue(key, out ushort index))
+                {
+                    index = (ushort)names.Count;
+                    palette.Add(key, index);
+                    names.Add((block, look));
+                }
+                cells[cell++] = index;
+            }
+
+            stream.WriteByte(Version);
+            using (var packed = new DeflateStream(stream, CompressionLevel.Fastest, leaveOpen: true))
+            using (var writer = new BinaryWriter(packed))
+            {
+                writer.Write((ushort)names.Count);
+                foreach ((ushort block, byte look) in names)
+                {
+                    writer.Write(Blocks.Get(block).Name);
+                    writer.Write(looks.NameOf(block, look));
+                }
+                foreach (ushort index in cells) writer.Write(index);
+            }
+        }
+
+        /// <summary>Fills the chunk, or throws and leaves it untouched if the data is damaged.</summary>
+        public static void Read(Stream stream, Chunk chunk, BlockLooks looks)
+        {
+            int version = stream.ReadByte();
+            if (version != Version) throw new InvalidDataException($"Unknown chunk version {version}.");
+
+            using (var packed = new DeflateStream(stream, CompressionMode.Decompress, leaveOpen: true))
+            using (var reader = new BinaryReader(packed))
+            {
+                var palette = new (ushort Block, byte Look)[reader.ReadUInt16()];
+                for (int i = 0; i < palette.Length; i++)
+                {
+                    string block = reader.ReadString();
+                    string look = reader.ReadString();
+                    // A block that no longer exists turns into air. A look that is gone follows its kind.
+                    if (Blocks.TryFind(block, out ushort id)) palette[i] = (id, looks.Find(id, look));
+                }
+
+                var cells = new ushort[BlockCount];
+                for (int i = 0; i < cells.Length; i++)
+                {
+                    cells[i] = reader.ReadUInt16();
+                    if (cells[i] >= palette.Length) throw new InvalidDataException("The chunk file is damaged.");
+                }
+
+                int cell = 0;
+                for (int y = 0; y < Chunk.Height; y++)
+                for (int z = 0; z < Chunk.Size; z++)
+                for (int x = 0; x < Chunk.Size; x++)
+                {
+                    (ushort block, byte look) = palette[cells[cell++]];
+                    chunk[x, y, z] = block;
+                    chunk.SetLook(x, y, z, look);
+                }
+            }
+        }
+    }
+}

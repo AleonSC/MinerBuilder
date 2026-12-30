@@ -36,6 +36,20 @@ namespace MinerBuilder
         void Start()
         {
             outline = CreateOutline();
+
+            WorldState state = worldView.State;
+            for (int i = 0; i < Mathf.Min(HotbarSize, state.Items.Length); i++) Inventory.Set(i, state.Items[i]);
+            SelectedSlot = Mathf.Clamp(state.SelectedSlot, 0, HotbarSize - 1);
+            state.PlacingLooks.CopyTo(placingLooks, 0);
+            PlacingLookChanged?.Invoke();
+        }
+
+        public void SaveTo(WorldState state)
+        {
+            state.Items = new ItemStack[HotbarSize];
+            for (int i = 0; i < HotbarSize; i++) state.Items[i] = Inventory[i];
+            state.SelectedSlot = SelectedSlot;
+            placingLooks.CopyTo(state.PlacingLooks, 0);
         }
 
         void Update()

@@ -99,6 +99,16 @@ namespace MinerBuilder
             return looks[block].Count - 1;
         }
 
+        /// <summary>The name to save for a stored look. Empty means it follows its kind.</summary>
+        public string NameOf(ushort block, byte look) => look == Follow ? "" : looks[block][look - 1].Name;
+
+        /// <summary>The stored look for a saved name, or <see cref="Follow"/> if that look is gone.</summary>
+        public byte Find(ushort block, string name)
+        {
+            int index = IndexOf(block, name);
+            return index < 0 ? Follow : Fixed(index);
+        }
+
         public int IndexOf(ushort block, string name) => looks[block].FindIndex(look => look.Name == name);
     }
 }

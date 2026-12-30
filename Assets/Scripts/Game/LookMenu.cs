@@ -1,8 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.UI;
 
 namespace MinerBuilder
 {
@@ -49,8 +47,7 @@ namespace MinerBuilder
         {
             Ui.AddCanvas(gameObject, order: 10);
             gameObject.AddComponent<UnityEngine.UI.GraphicRaycaster>();
-            if (EventSystem.current == null)
-                new GameObject("Event System", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            Ui.EnsureEventSystem();
 
             panel = Ui.AddImage("Panel", transform, Ui.Center, Vector2.zero, new Vector2(1200f, 800f), Ui.SolidPanel).gameObject;
             BuildPicker();

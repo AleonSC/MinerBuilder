@@ -18,6 +18,7 @@ namespace MinerBuilder
         [SerializeField] float mouseSensitivity = 0.1f;
 
         float yaw, pitch, fallSpeed;
+        int controlFrame;
         bool grounded;
 
         /// <summary>False while the mouse is free, for example after pressing Escape.</summary>
@@ -31,10 +32,35 @@ namespace MinerBuilder
 
         void Start()
         {
-            Vector3Int spawn = Vector3Int.FloorToInt(transform.position);
-            transform.position = new Vector3(spawn.x + 0.5f, worldView.World.SurfaceY(spawn.x, spawn.z) + 0.01f, spawn.z + 0.5f);
+            WorldState state = worldView.State;
+            if (state.HasPlayer)
+            {
+                transform.position = state.Position;
+                yaw = state.Yaw;
+                pitch = state.Pitch;
+                Look(Vector2.zero);
+            }
+            // Also covers a saved spot that has since been filled in.
+            if (!state.HasPlayer || !VoxelPhysics.IsFree(worldView.World, Body)) MoveToSurface();
             SetControl(true);
         }
+
+        void MoveToSurface()
+        {
+            Vector3Int spot = Vector3Int.FloorToInt(transform.position);
+            transform.position = new Vector3(spot.x + 0.5f, worldView.World.SurfaceY(spot.x, spot.z) + 0.01f, spot.z + 0.5f);
+        }
+
+        public void SaveTo(WorldState state)
+        {
+            state.HasPlayer = true;
+            state.Position = transform.position;
+            state.Yaw = yaw;
+            state.Pitch = pitch;
+        }
+
+        /// <summary>Goes back to playing after a pause.</summary>
+        public void Resume() => SetControl(true);
 
         public void SetMenuOpen(bool open)
         {
@@ -53,15 +79,14 @@ namespace MinerBuilder
             Mouse mouse = Mouse.current;
             if (keyboard == null || mouse == null) return;
 
-            // The mouse can jump when it locks, so ignore input on the frame control comes back.
-            bool hadControl = HasControl;
-            if (!InMenu)
+            // Ignore input on the frame control comes back: the mouse can jump when it locks, and the
+            // Escape that closed a menu must not pause the game as well.
+            bool active = HasControl && Time.frameCount > controlFrame;
+            if (active && keyboard.escapeKey.wasPressedThisFrame)
             {
-                if (keyboard.escapeKey.wasPressedThisFrame) SetControl(false);
-                else if (!HasControl && mouse.leftButton.wasPressedThisFrame) SetControl(true);
+                SetControl(false);
+                active = false;
             }
-
-            bool active = hadControl && HasControl;
             if (active) Look(mouse.delta.ReadValue());
             Walk(active ? keyboard : null);
         }
@@ -69,6 +94,7 @@ namespace MinerBuilder
         void SetControl(bool value)
         {
             HasControl = value;
+            controlFrame = Time.frameCount;
             Cursor.lockState = value ? CursorLockMode.Locked : CursorLockMode.None;
             Cursor.visible = !value;
         }

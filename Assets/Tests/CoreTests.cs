@@ -1,3 +1,4 @@
+using System.IO;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -225,6 +226,153 @@ namespace MinerBuilder.Tests
             Assert.AreEqual(7, draft[0, 9, 9].r);
             draft.SetSameOnAllFaces(true, 1);
             Assert.AreEqual(blue, draft[0, 9, 9]);
+        }
+
+        static string TemporaryFolder() => Path.Combine(Path.GetTempPath(), "MinerBuilderTests", System.Guid.NewGuid().ToString("N"));
+
+        [Test]
+        public void Save_EditedWorldComesBackTheSame()
+        {
+            string path = TemporaryFolder();
+            try
+            {
+                var terrain = new TerrainGenerator(9);
+                var looks = new BlockLooks();
+                looks.AddCustom(Blocks.Log, "Mine");
+                var folder = new WorldFolder(path, looks);
+                var world = new VoxelWorld(terrain.Generate);
+                world.SetBlock(new Vector3Int(-1, 40, -1), Blocks.Log, looks.Find(Blocks.Log, "Mine"));
+                world.SetBlock(new Vector3Int(20, 5, 3), Blocks.Air);
+                Assert.AreEqual(2, world.Unsaved.Count, "reading neighbours must not mark them");
+                foreach (Vector2Int coord in new System.Collections.Generic.List<Vector2Int>(world.Unsaved))
+                {
+                    folder.SaveChunk(coord, world.GetChunk(coord));
+                    folder.SaveChunk(coord, world.GetChunk(coord));
+                    world.MarkSaved(coord);
+                }
+                Assert.AreEqual(0, world.Unsaved.Count);
+
+                // Another run, where the player has drawn more looks and "Mine" sits elsewhere in the list.
+                var laterLooks = new BlockLooks();
+                laterLooks.AddCustom(Blocks.Log, "Earlier in the alphabet");
+                laterLooks.AddCustom(Blocks.Log, "Mine");
+                var laterFolder = new WorldFolder(path, laterLooks);
+                var later = new VoxelWorld((chunk, coord) =>
+                {
+                    if (!laterFolder.TryLoadChunk(coord, chunk)) terrain.Generate(chunk, coord);
+                });
+
+                for (int x = -20; x < 36; x++)
+                for (int y = 0; y < Chunk.Height; y++)
+                for (int z = -4; z < 6; z++)
+                    Assert.AreEqual(world.GetBlock(x, y, z), later.GetBlock(x, y, z));
+                byte look = later.GetLook(new Vector3Int(-1, 40, -1));
+                Assert.AreEqual("Mine", laterLooks.Resolve(Blocks.Log, look).Name);
+
+                // And one where that look was deleted.
+                var fewerLooks = new BlockLooks();
+                var chunkWithout = new Chunk();
+                Assert.IsTrue(new WorldFolder(path, fewerLooks).TryLoadChunk(new Vector2Int(-1, -1), chunkWithout));
+                Assert.AreEqual(Blocks.Log, chunkWithout[15, 40, 15]);
+                Assert.AreEqual(BlockLooks.Follow, chunkWithout.GetLook(15, 40, 15));
+            }
+            finally
+            {
+                if (Directory.Exists(path)) Directory.Delete(path, true);
+            }
+        }
+
+        [Test]
+        public void Save_StateComesBackAndSurvivesDamage()
+        {
+            string path = TemporaryFolder();
+            try
+            {
+                var looks = new BlockLooks();
+                var folder = new WorldFolder(path, looks);
+                Assert.IsNull(folder.LoadState(), "a new world has no state");
+
+                var state = new WorldState
+                {
+                    Seed = -77, HasPlayer = true, Position = new Vector3(1.5f, 20f, -3f), Yaw = 90f, Pitch = -10f, SelectedSlot = 4,
+                    Items = new[] { default, new ItemStack { Id = Blocks.IronOre, Count = 12 } },
+                };
+                state.PlacingLooks[Blocks.Sand] = BlockLooks.Fixed(5);
+                folder.SaveState(state);
+                folder.SaveState(state);
+
+                WorldState loaded = folder.LoadState();
+                Assert.AreEqual(-77, loaded.Seed);
+                Assert.IsTrue(loaded.HasPlayer);
+                Assert.AreEqual(state.Position, loaded.Position);
+                Assert.AreEqual(90f, loaded.Yaw);
+                Assert.AreEqual(-10f, loaded.Pitch);
+                Assert.AreEqual(4, loaded.SelectedSlot);
+                Assert.IsTrue(loaded.Items[0].IsEmpty);
+                Assert.AreEqual(Blocks.IronOre, loaded.Items[1].Id);
+                Assert.AreEqual(12, loaded.Items[1].Count);
+                Assert.AreEqual(BlockLooks.Fixed(5), loaded.PlacingLooks[Blocks.Sand]);
+
+                string file = Path.Combine(path, "world.dat");
+                byte[] whole = File.ReadAllBytes(file);
+                System.Array.Resize(ref whole, 20);
+                File.WriteAllBytes(file, whole);
+                Assert.AreEqual(-77, folder.LoadState().Seed, "a damaged file falls back to the backup");
+
+                File.WriteAllBytes(file + ".bak", new byte[] { 200 });
+                AssertFileProblem(() => folder.LoadState());
+            }
+            finally
+            {
+                if (Directory.Exists(path)) Directory.Delete(path, true);
+            }
+        }
+
+        [Test]
+        public void Save_DamagedChunkIsReportedAndKept()
+        {
+            string path = TemporaryFolder();
+            try
+            {
+                var folder = new WorldFolder(path, new BlockLooks());
+                var chunk = new Chunk();
+                chunk[1, 2, 3] = Blocks.Stone;
+                folder.SaveChunk(Vector2Int.zero, chunk);
+                string file = Directory.GetFiles(path, "*.chunk", SearchOption.AllDirectories)[0];
+                byte[] whole = File.ReadAllBytes(file);
+
+                foreach (int length in new[] { 0, 1, 5, whole.Length / 2 })
+                {
+                    var part = (byte[])whole.Clone();
+                    System.Array.Resize(ref part, length);
+                    File.WriteAllBytes(file, part);
+                    var target = new Chunk();
+                    AssertFileProblem(() => folder.TryLoadChunk(Vector2Int.zero, target));
+                    Assert.AreEqual(Blocks.Air, target[1, 2, 3], "a failed read must not leave half a chunk");
+                }
+
+                folder.SetAsideChunk(Vector2Int.zero);
+                Assert.IsTrue(File.Exists(file + ".damaged"));
+                AssertFileProblem(() => folder.LoadState());
+            }
+            finally
+            {
+                if (Directory.Exists(path)) Directory.Delete(path, true);
+            }
+        }
+
+        static void AssertFileProblem(System.Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (System.Exception e)
+            {
+                Assert.IsTrue(WorldFolder.IsFileProblem(e), e.ToString());
+                return;
+            }
+            Assert.Fail("Expected an error.");
         }
     }
 }

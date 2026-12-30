@@ -28,6 +28,13 @@ namespace MinerBuilder
         public int Size => slots.Length;
         public ItemStack this[int slot] => slots[slot];
 
+        /// <summary>Replaces what is in a slot.</summary>
+        public void Set(int slot, ItemStack stack)
+        {
+            slots[slot] = stack.IsEmpty ? default : stack;
+            Changed?.Invoke();
+        }
+
         public bool HasRoomFor(ushort id)
         {
             foreach (ItemStack slot in slots)

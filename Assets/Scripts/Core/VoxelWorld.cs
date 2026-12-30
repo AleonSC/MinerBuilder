@@ -11,7 +11,11 @@ namespace MinerBuilder
     public sealed class VoxelWorld
     {
         readonly Dictionary<Vector2Int, Chunk> chunks = new Dictionary<Vector2Int, Chunk>();
+        readonly HashSet<Vector2Int> unsaved = new HashSet<Vector2Int>();
         readonly Action<Chunk, Vector2Int> generate;
+
+        /// <summary>Chunks changed since they were last saved.</summary>
+        public IReadOnlyCollection<Vector2Int> Unsaved => unsaved;
 
         /// <summary>Raised after a block or its look changes, with its position.</summary>
         public event Action<Vector3Int> BlockChanged;
@@ -49,12 +53,16 @@ namespace MinerBuilder
         public bool SetBlock(Vector3Int p, ushort id, byte look = BlockLooks.Follow)
         {
             if (p.y < 0 || p.y >= Chunk.Height) return false;
-            Chunk chunk = GetChunk(ChunkOf(p.x, p.z));
+            Vector2Int coord = ChunkOf(p.x, p.z);
+            Chunk chunk = GetChunk(coord);
             chunk[p.x & Chunk.Mask, p.y, p.z & Chunk.Mask] = id;
             chunk.SetLook(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask, look);
+            unsaved.Add(coord);
             BlockChanged?.Invoke(p);
             return true;
         }
+
+        public void MarkSaved(Vector2Int coord) => unsaved.Remove(coord);
 
         public byte GetLook(Vector3Int p) => p.y < 0 || p.y >= Chunk.Height ? BlockLooks.Follow
             : GetChunk(ChunkOf(p.x, p.z)).GetLook(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask);

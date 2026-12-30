@@ -58,6 +58,14 @@ namespace MinerBuilder
 
         public static BlockType Get(ushort id) => types[id];
 
+        /// <summary>Finds a block by name. Saves use names, so renaming a block turns saved ones into air.</summary>
+        public static bool TryFind(string name, out ushort id)
+        {
+            int index = types.FindIndex(type => type.Name == name);
+            id = index < 0 ? Air : (ushort)index;
+            return index >= 0;
+        }
+
         static void Define(ushort id, string name, float hardness, string side,
             string top = null, string bottom = null, ushort drop = Air)
         {
