@@ -9,6 +9,8 @@ namespace MinerBuilder
         {
             new Recipe(new ItemStack(Blocks.Chest, 1), new ItemStack(Blocks.Log, 4)),
             new Recipe(new ItemStack(Blocks.Pipe, 4), new ItemStack(Blocks.Stone, 1)),
+            new Recipe(new ItemStack(Blocks.Furnace, 1), new ItemStack(Blocks.Stone, 8)),
+            new Recipe(new ItemStack(Blocks.Crusher, 1), new ItemStack(Blocks.Iron, 4)),
         };
 
         public readonly ItemStack Makes;

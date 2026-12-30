@@ -14,8 +14,11 @@ namespace MinerBuilder
         readonly HashSet<Vector2Int> unsaved = new HashSet<Vector2Int>();
         readonly Action<Chunk, Vector2Int> generate;
         readonly PipeShapes pipeShapes = new PipeShapes();
+        readonly List<(Vector3Int Position, Machine Machine)> machines = new List<(Vector3Int, Machine)>();
 
         public PipeNetwork Pipes { get; }
+        /// <summary>Every machine that was ever used, as of the last tick.</summary>
+        public IReadOnlyList<(Vector3Int Position, Machine Machine)> Machines => machines;
 
         /// <summary>Chunks changed since they were last saved.</summary>
         public IReadOnlyCollection<Vector2Int> Unsaved => unsaved;
@@ -27,6 +30,20 @@ namespace MinerBuilder
         {
             this.generate = generate;
             Pipes = new PipeNetwork(this);
+        }
+
+        /// <summary>Runs all pipes and machines.</summary>
+        public void Tick(float seconds)
+        {
+            Pipes.Tick(seconds);
+
+            machines.Clear();
+            foreach (KeyValuePair<Vector2Int, Chunk> chunk in chunks) chunk.Value.CollectMachines(CornerOf(chunk.Key), machines);
+            foreach ((Vector3Int position, Machine machine) in machines)
+            {
+                machine.Tick(seconds);
+                if (machine.IsRunning) MarkUnsaved(position);
+            }
         }
 
         public static Vector2Int ChunkOf(int x, int z) => new Vector2Int(x >> Chunk.Bits, z >> Chunk.Bits);
@@ -154,10 +171,16 @@ namespace MinerBuilder
         internal void CollectPipes(List<(Vector3Int Position, Pipe Pipe)> into)
         {
             foreach (KeyValuePair<Vector2Int, Chunk> chunk in chunks)
-                chunk.Value.CollectPipes(new Vector3Int(chunk.Key.x * Chunk.Size, 0, chunk.Key.y * Chunk.Size), into);
+                chunk.Value.CollectPipes(CornerOf(chunk.Key), into);
         }
 
+        static Vector3Int CornerOf(Vector2Int chunk) => new Vector3Int(chunk.x * Chunk.Size, 0, chunk.y * Chunk.Size);
+
         internal void MarkUnsaved(Vector3Int p) => unsaved.Add(ChunkOf(p.x, p.z));
+
+        /// <summary>The machine at a place, or null if there is none.</summary>
+        public Machine GetMachine(Vector3Int p) => p.y < 0 || p.y >= Chunk.Height ? null
+            : GetChunk(ChunkOf(p.x, p.z)).GetMachine(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask);
 
         /// <summary>Changes the look of a block, or of every voxel of that kind if the block is carved.</summary>
         public void SetLook(Vector3Int p, ushort id, byte look)

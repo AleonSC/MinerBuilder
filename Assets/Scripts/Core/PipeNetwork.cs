@@ -6,6 +6,7 @@ namespace MinerBuilder
     /// <summary>
     /// Moves items through pipes. An end that pulls takes a block out of its chest at a steady pace, as
     /// long as some other chest on the line has room. Items go to the nearest chest that can take them.
+    /// Machines count as chests here, except that they only take what they can use and only give what they made.
     /// </summary>
     public sealed class PipeNetwork
     {
@@ -102,12 +103,14 @@ namespace MinerBuilder
         {
             Vector3Int source = position + ChunkMesher.Directions[side];
             Inventory chest = world.GetContainer(source);
+            bool fromMachine = world.GetMachine(source) != null;
             if (chest == null || FindExits(position).Count == 0) return;
 
             tried.Clear();
             for (int slot = 0; slot < chest.Size; slot++)
             {
                 ItemStack stack = chest[slot];
+                if (fromMachine && slot != Machine.Output) continue;
                 if (stack.IsEmpty || !tried.Add(stack.Id)) continue;
                 stack.Voxels = Mathf.Min(stack.Voxels, CarvedBlock.Volume);
 
@@ -191,7 +194,8 @@ namespace MinerBuilder
                     arriving.TryGetValue(other.Stack.Id, out int before);
                     arriving[other.Stack.Id] = before + other.Stack.Voxels;
                 }
-                if (!world.GetContainer(exit.Container).HasRoomFor(arriving)) continue;
+                Machine machine = world.GetMachine(exit.Container);
+                if (!(machine?.WantsFromPipes(arriving) ?? world.GetContainer(exit.Container).HasRoomFor(arriving))) continue;
                 item.To = exit.FirstSide;
                 SetTarget(item, exit.Container);
                 return true;

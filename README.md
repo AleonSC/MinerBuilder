@@ -8,7 +8,7 @@ Open the folder in Unity Hub, open `Assets/Scenes/Game.unity`, press Play.
 |---|---|
 | WASD, Shift, Space | Move, sprint, jump |
 | Hold left mouse | Mine |
-| Right mouse | Place, open a chest, or switch a pipe's end |
+| Right mouse | Place, open a chest or machine, or switch a pipe's end |
 | 1-9 or scroll | Pick a hotbar slot |
 | E | Make things |
 | C | Take out or put away the chisel |
@@ -27,7 +27,7 @@ Cut voxels go into your hotbar, and 4,096 of them make a whole block again. The 
 Press E to make a chest from 4 logs. Place it and right-click it to open it. It has 27 slots.
 
 - Click a pile to move it to the other side. Right-click to move one block. Drag to put a pile in a certain slot.
-- Hold Shift to place a block against a chest or a pipe's end instead of using it.
+- Hold Shift to place a block against a chest, a machine or a pipe's end instead of using it.
 - Mining a chest takes everything in it along, so it only works if you have room for all of it.
 - Chests can't be chiselled.
 
@@ -42,6 +42,21 @@ Press E to make 4 pipes from 1 stone. Pipes join up with every pipe and chest ne
 - Nothing is taken out unless there is room for it somewhere on the line.
 - If a chest disappears while items are on their way to it, they look for another one or wait in the pipe.
 - Mining a pipe gives you what was in it. Pipes can't be chiselled.
+
+## Machines
+
+| Machine | Costs | Turns |
+|---|---|---|
+| Furnace | 8 stone | Iron ore or crushed iron into iron, dirt into brick |
+| Crusher | 4 iron | Iron ore into 2 crushed iron, stone into sand |
+
+Both burn logs or coal ore. A coal ore lasts four times as long as a log. Right-click a machine to open it.
+
+- Pipes bring a machine only what it can use and take only what it has made. Fuel goes to the fuel slot by itself.
+- Use separate pipe lines for what goes in and what comes out.
+- Crush iron ore first and then smelt it to get twice the iron.
+- Pipes stop at 16 blocks in a slot, so the next machine on the line gets some too.
+- Mining a machine gives you what was in it. Fuel that is already burning is lost.
 
 ## Block looks
 
@@ -67,10 +82,17 @@ Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, s
 
 **Add a block that holds items:** also pass `slots:` in its `Define` line. Opening, saving, mining and pipes then work like with a chest.
 
-**Add something to make:** add a line to `Recipe.All`.
+**Add something to make by hand:** add a line to `Recipe.All`.
+
+**Add something a machine makes:** add a line to `Process.All`.
+
+**Add a machine:** pass `isMachine: true` in its `Define` line, then add its lines to `Process.All`.
+
+**Add a fuel:** pass `burns:` with the seconds it lasts in its `Define` line.
 
 **Add a built-in style:** add its name to `BlockLooks.Styles` and a folder with the same file names.
 
 ## Where later features plug in
 
-- **Machines:** give the block `slots:`, and pipes already fill and empty it. `VoxelWorld.GetContainer` gives its items, and `PipeNetwork.Tick` shows how to run something every frame.
+- **Pipes that sort:** `PipeNetwork.ChooseExit` picks where an item goes.
+- **Power or bigger machines:** `VoxelWorld.Tick` runs everything that works by itself, and `Machine.Burn` is where fuel is used.

@@ -790,7 +790,7 @@ GameObject:
   - component: {fileID: 1300000001}
   - component: {fileID: 1300000002}
   m_Layer: 0
-  m_Name: Pipes
+  m_Name: Items
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -820,9 +820,9 @@ MonoBehaviour:
   m_GameObject: {fileID: 1300000000}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 346b17ad915e0a8a32b034ed8215cff6, type: 3}
+  m_Script: {fileID: 11500000, guid: 091c72a00c7ad18ab8d1ec3d497368a3, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: MinerBuilder::MinerBuilder.PipeView
+  m_EditorClassIdentifier: MinerBuilder::MinerBuilder.ItemView
   worldView: {fileID: 600000002}
   player: {fileID: 700000003}
 --- !u!1660057539 &9223372036854775807

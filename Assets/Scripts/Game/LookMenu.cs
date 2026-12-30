@@ -194,13 +194,15 @@ namespace MinerBuilder
             title = Ui.AddText("Title", root, Ui.Center, new Vector2(-290f, 360f), new Vector2(560f, 50f), 34, TextAnchor.MiddleLeft);
             Ui.AddText("Close Hint", root, Ui.Center, new Vector2(385f, 360f), new Vector2(380f, 50f), 22, TextAnchor.MiddleRight).text = "F or Esc to close";
 
+            // One row of tabs, narrower the more blocks there are.
+            float step = Mathf.Min(96f, 1146f / (Blocks.Count - 1)), tabSize = step - 10f;
             for (ushort id = 1; id < Blocks.Count; id++)
             {
                 ushort kind = id;
-                UnityEngine.UI.Button button = Ui.AddButton(Blocks.Get(id).Name, root, new Vector2(-530f + (id - 1) * 96f, 275f),
-                    Vector2.one * 86f, Ui.Control, () => { Select(kind, Looks.GetCurrent(kind)); message.text = ""; });
+                UnityEngine.UI.Button button = Ui.AddButton(Blocks.Get(id).Name, root, new Vector2(-573f + tabSize / 2f + (id - 1) * step, 275f),
+                    Vector2.one * tabSize, Ui.Control, () => { Select(kind, Looks.GetCurrent(kind)); message.text = ""; });
                 blockFrames.Add((UnityEngine.UI.Image)button.targetGraphic);
-                blockIcons.Add(Ui.Add<BlockIcon>("Icon", button.transform, Ui.Center, Vector2.zero, Vector2.one * 64f));
+                blockIcons.Add(Ui.Add<BlockIcon>("Icon", button.transform, Ui.Center, Vector2.zero, Vector2.one * (tabSize * 0.75f)));
             }
 
             for (int i = 0; i < PageSize; i++)

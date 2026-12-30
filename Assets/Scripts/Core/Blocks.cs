@@ -16,6 +16,10 @@ namespace MinerBuilder
         public bool Solid = true;
         /// <summary>Item slots inside.</summary>
         public int Slots;
+        /// <summary>True for blocks that work on the items inside. See <see cref="Machine"/>.</summary>
+        public bool IsMachine;
+        /// <summary>Seconds one block keeps a machine running. 0 if it doesn't burn.</summary>
+        public float Burns;
         /// <summary>True for blocks that carry items. Their shape comes from <see cref="PipeShapes"/>.</summary>
         public bool IsPipe;
 
@@ -43,6 +47,11 @@ namespace MinerBuilder
         public const ushort Bedrock = 9;
         public const ushort Chest = 10;
         public const ushort Pipe = 11;
+        public const ushort Furnace = 12;
+        public const ushort Crusher = 13;
+        public const ushort Iron = 14;
+        public const ushort CrushedIron = 15;
+        public const ushort Brick = 16;
         /// <summary>Marks a place that holds a <see cref="CarvedBlock"/>. Never an item.</summary>
         public const ushort Carved = ushort.MaxValue;
 
@@ -61,13 +70,18 @@ namespace MinerBuilder
             Define(Dirt, "Dirt", 0.5f, "dirt");
             Define(Stone, "Stone", 1.2f, "stone");
             Define(Sand, "Sand", 0.4f, "sand");
-            Define(Log, "Log", 0.9f, "log_side", top: "log_top", bottom: "log_top");
+            Define(Log, "Log", 0.9f, "log_side", top: "log_top", bottom: "log_top", burns: 10f);
             Define(Leaves, "Leaves", 0.2f, "leaves");
-            Define(CoalOre, "Coal Ore", 1.6f, "coal_ore");
+            Define(CoalOre, "Coal Ore", 1.6f, "coal_ore", burns: 40f);
             Define(IronOre, "Iron Ore", 2.0f, "iron_ore");
             Define(Bedrock, "Bedrock", -1f, "bedrock");
             Define(Chest, "Chest", 0.8f, "chest_side", top: "chest_top", bottom: "chest_top", slots: 27);
             Define(Pipe, "Pipe", 0.3f, "pipe", isPipe: true);
+            Define(Furnace, "Furnace", 1.5f, "furnace_side", top: "furnace_top", bottom: "furnace_top", isMachine: true);
+            Define(Crusher, "Crusher", 1.5f, "crusher_side", top: "crusher_top", bottom: "crusher_top", isMachine: true);
+            Define(Iron, "Iron", 2.0f, "iron");
+            Define(CrushedIron, "Crushed Iron", 0.6f, "crushed_iron");
+            Define(Brick, "Brick", 1.2f, "brick");
         }
 
         public static BlockType Get(ushort id) => id == Carved ? carved : types[id];
@@ -81,7 +95,7 @@ namespace MinerBuilder
         }
 
         static void Define(ushort id, string name, float hardness, string side,
-            string top = null, string bottom = null, ushort drop = Air, int slots = 0, bool isPipe = false)
+            string top = null, string bottom = null, ushort drop = Air, int slots = 0, bool isPipe = false, bool isMachine = false, float burns = 0f)
         {
             if (id != types.Count)
                 throw new System.InvalidOperationException($"Block '{name}' must be defined in id order.");
@@ -92,8 +106,10 @@ namespace MinerBuilder
                 Name = name,
                 Hardness = hardness,
                 Drop = drop == Air ? id : drop,
-                Slots = slots,
+                Slots = isMachine ? Machine.Slots : slots,
                 IsPipe = isPipe,
+                IsMachine = isMachine,
+                Burns = burns,
                 Side = Texture(side),
                 Top = Texture(top ?? side),
                 Bottom = Texture(bottom ?? side),

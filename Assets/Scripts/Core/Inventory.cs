@@ -40,7 +40,7 @@ namespace MinerBuilder
         }
     }
 
-    /// <summary>A row of item slots. The player and every chest have one.</summary>
+    /// <summary>A row of item slots. The player, every chest and every machine have one.</summary>
     public sealed class Inventory
     {
         /// <summary>Most whole blocks in one pile.</summary>
@@ -48,18 +48,24 @@ namespace MinerBuilder
         const int MaxVoxels = MaxStack * CarvedBlock.Volume;
 
         readonly ItemStack[] slots;
+        readonly Func<int, ushort, bool> accepts;
 
         public event Action Changed;
 
-        public Inventory(int size)
+        /// <param name="accepts">Decides which items may be put into a slot. Leave out to allow anything anywhere.</param>
+        public Inventory(int size, Func<int, ushort, bool> accepts = null)
         {
             slots = new ItemStack[size];
+            this.accepts = accepts;
         }
 
         public int Size => slots.Length;
         public ItemStack this[int slot] => slots[slot];
 
-        /// <summary>Replaces what is in a slot.</summary>
+        /// <summary>True if this kind of item may be put into the slot, full or not.</summary>
+        public bool Accepts(int slot, ushort id) => accepts == null || accepts(slot, id);
+
+        /// <summary>Replaces what is in a slot, whatever it accepts.</summary>
         public void Set(int slot, ItemStack stack)
         {
             slots[slot] = stack.IsEmpty ? default : stack;
@@ -93,18 +99,24 @@ namespace MinerBuilder
             if (moved > 0) TakeVoxels(slot, moved);
         }
 
-        /// <summary>Joins a pile with another one of its kind. Different kinds, or an empty slot, swap places.</summary>
+        /// <summary>Joins a pile with another one of its kind. Different kinds, or an empty slot, swap places.
+        /// Does nothing if either slot doesn't accept what it would get.</summary>
         public void DropOnto(int slot, Inventory other, int otherSlot)
         {
             if (slots[slot].IsEmpty || (other == this && slot == otherSlot)) return;
             ItemStack from = slots[slot], to = other.slots[otherSlot];
+            if (!other.Accepts(otherSlot, from.Id)) return;
             if (!to.IsEmpty && to.Id == from.Id)
             {
                 int moved = Math.Min(from.Voxels, MaxVoxels - to.Voxels);
                 from.Voxels -= moved;
                 to.Voxels += moved;
             }
-            else (from, to) = (to, from);
+            else
+            {
+                if (!to.IsEmpty && !Accepts(slot, to.Id)) return;
+                (from, to) = (to, from);
+            }
 
             slots[slot] = from.IsEmpty ? default : from;
             other.slots[otherSlot] = to;
@@ -154,21 +166,21 @@ namespace MinerBuilder
             return true;
         }
 
-        static int Fill(ItemStack[] slots, ushort id, int voxels)
+        int Fill(ItemStack[] into, ushort id, int voxels)
         {
-            voxels = Fill(slots, id, voxels, intoEmpty: false);
-            return Fill(slots, id, voxels, intoEmpty: true);
+            voxels = Fill(into, id, voxels, intoEmpty: false);
+            return Fill(into, id, voxels, intoEmpty: true);
         }
 
-        static int Fill(ItemStack[] slots, ushort id, int voxels, bool intoEmpty)
+        int Fill(ItemStack[] into, ushort id, int voxels, bool intoEmpty)
         {
-            for (int i = 0; i < slots.Length && voxels > 0; i++)
+            for (int i = 0; i < into.Length && voxels > 0; i++)
             {
-                if (slots[i].IsEmpty != intoEmpty) continue;
-                if (!intoEmpty && slots[i].Id != id) continue;
-                int moved = Math.Min(voxels, MaxVoxels - slots[i].Voxels);
-                slots[i].Id = id;
-                slots[i].Voxels += moved;
+                if (into[i].IsEmpty != intoEmpty || !Accepts(i, id)) continue;
+                if (!intoEmpty && into[i].Id != id) continue;
+                int moved = Math.Min(voxels, MaxVoxels - into[i].Voxels);
+                into[i].Id = id;
+                into[i].Voxels += moved;
                 voxels -= moved;
             }
             return voxels;

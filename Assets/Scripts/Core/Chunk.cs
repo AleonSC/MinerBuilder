@@ -16,6 +16,7 @@ namespace MinerBuilder
         readonly byte[] looks = new byte[Size * Size * Height];
         readonly Dictionary<int, CarvedBlock> carved = new Dictionary<int, CarvedBlock>();
         readonly Dictionary<int, Inventory> containers = new Dictionary<int, Inventory>();
+        readonly Dictionary<int, Machine> machines = new Dictionary<int, Machine>();
         readonly Dictionary<int, Pipe> pipes = new Dictionary<int, Pipe>();
 
         /// <summary>Raised when the items in any container change.</summary>
@@ -32,6 +33,7 @@ namespace MinerBuilder
                 if (blocks[index] != value)
                 {
                     containers.Remove(index);
+                    machines.Remove(index);
                     pipes.Remove(index);
                 }
                 blocks[index] = value;
@@ -64,13 +66,33 @@ namespace MinerBuilder
         {
             int index = Index(x, y, z);
             if (containers.TryGetValue(index, out Inventory container)) return container;
-            int slots = Blocks.Get(blocks[index]).Slots;
-            if (slots == 0) return null;
+            BlockType block = Blocks.Get(blocks[index]);
+            if (block.Slots == 0) return null;
 
-            container = new Inventory(slots);
+            if (block.IsMachine)
+            {
+                var machine = new Machine(block.Id);
+                machines.Add(index, machine);
+                container = machine.Items;
+            }
+            else container = new Inventory(block.Slots);
             container.Changed += () => ContentsChanged?.Invoke();
             containers.Add(index, container);
             return container;
+        }
+
+        /// <summary>The machine at a place, or null if there is none.</summary>
+        public Machine GetMachine(int x, int y, int z)
+        {
+            // Machines are made together with their slots.
+            GetContainer(x, y, z);
+            return machines.TryGetValue(Index(x, y, z), out Machine machine) ? machine : null;
+        }
+
+        /// <summary>Lists the machines that were ever used, with their positions.</summary>
+        public void CollectMachines(Vector3Int corner, List<(Vector3Int Position, Machine Machine)> into)
+        {
+            foreach (KeyValuePair<int, Machine> machine in machines) into.Add((corner + Local(machine.Key), machine.Value));
         }
 
         /// <summary>The state of a pipe, or null if there is no pipe here.</summary>
@@ -86,14 +108,15 @@ namespace MinerBuilder
 
         public void SetPipe(int x, int y, int z, Pipe pipe) => pipes[Index(x, y, z)] = pipe;
 
-        /// <summary>Lists the pipes that have something to do, with their positions in the chunk.</summary>
+        /// <summary>Lists the pipes that have something to do, with their positions.</summary>
         public void CollectPipes(Vector3Int corner, List<(Vector3Int Position, Pipe Pipe)> into)
         {
             foreach (KeyValuePair<int, Pipe> pipe in pipes)
                 if (!pipe.Value.IsIdle)
-                    into.Add((corner + new Vector3Int(pipe.Key & Mask, pipe.Key >> (Bits * 2), (pipe.Key >> Bits) & Mask), pipe.Value));
+                    into.Add((corner + Local(pipe.Key), pipe.Value));
         }
 
+        static Vector3Int Local(int index) => new Vector3Int(index & Mask, index >> (Bits * 2), (index >> Bits) & Mask);
         static int Index(int x, int y, int z) => (y << (Bits * 2)) | (z << Bits) | x;
     }
 }

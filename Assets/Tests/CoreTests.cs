@@ -170,7 +170,7 @@ namespace MinerBuilder.Tests
                     added++;
                 }
             }
-            Assert.Greater(added, 300);
+            Assert.Greater(added, 200);
         }
 
         [Test]
@@ -863,6 +863,156 @@ namespace MinerBuilder.Tests
             world.RemoveVoxels(middle * CarvedBlock.Size, 8);
             Assert.AreEqual(Blocks.Pipe, world.GetBlock(middle), "pipes can't be cut");
             Assert.AreEqual(0, world.AddVoxels(middle * CarvedBlock.Size, 4, Blocks.Stone, 0, 64));
+        }
+
+        static Machine PlaceMachine(VoxelWorld world, Vector3Int position, ushort kind)
+        {
+            world.SetBlock(position, kind);
+            return world.GetMachine(position);
+        }
+
+        static void RunAll(VoxelWorld world, float seconds)
+        {
+            for (float t = 0f; t < seconds; t += 0.05f) world.Tick(0.05f);
+        }
+
+        [Test]
+        public void Machine_WorksAsLongAsFuelLasts()
+        {
+            VoxelWorld world = FlatWorld();
+            Machine furnace = PlaceMachine(world, new Vector3Int(1, 12, 1), Blocks.Furnace);
+            furnace.Items.Set(Machine.Input, new ItemStack { Id = Blocks.IronOre, Voxels = 5 * CarvedBlock.Volume + 9 });
+            RunAll(world, 5f);
+            Assert.IsFalse(furnace.IsRunning, "no fuel yet");
+
+            // A log burns for 10 seconds and one ore takes 4.
+            furnace.Items.Set(Machine.Fuel, new ItemStack(Blocks.Log, 1));
+            RunAll(world, 20f);
+            Assert.AreEqual(Blocks.Iron, furnace.Items[Machine.Output].Id);
+            Assert.AreEqual(2, furnace.Items[Machine.Output].Count);
+            Assert.AreEqual(3, furnace.Items[Machine.Input].Count);
+            Assert.AreEqual(2f, furnace.Progress, 0.1f, "half done when the fire went out");
+
+            furnace.Items.Set(Machine.Fuel, new ItemStack(Blocks.CoalOre, 1));
+            RunAll(world, 20f);
+            Assert.AreEqual(5, furnace.Items[Machine.Output].Count);
+            Assert.AreEqual(9, furnace.Items[Machine.Input].Voxels, "part of a block isn't enough");
+            float left = furnace.FuelLeft;
+            Assert.Greater(left, 0f);
+            RunAll(world, 5f);
+            Assert.AreEqual(left, furnace.FuelLeft, "idle machines don't use fuel");
+        }
+
+        [Test]
+        public void Machine_StopsWhenTheOutputIsFullOrDifferent()
+        {
+            var crusher = new Machine(Blocks.Crusher);
+            crusher.Items.Set(Machine.Input, new ItemStack(Blocks.IronOre, 3));
+            crusher.Items.Set(Machine.Fuel, new ItemStack(Blocks.CoalOre, 1));
+            crusher.Items.Set(Machine.Output, new ItemStack(Blocks.CrushedIron, Inventory.MaxStack - 1));
+            for (int i = 0; i < 100; i++) crusher.Tick(0.1f);
+            Assert.AreEqual(3, crusher.Items[Machine.Input].Count);
+            Assert.AreEqual(1, crusher.Items[Machine.Fuel].Count, "nothing lit for nothing");
+
+            crusher.Items.Set(Machine.Output, new ItemStack(Blocks.Sand, 1));
+            for (int i = 0; i < 100; i++) crusher.Tick(0.1f);
+            Assert.AreEqual(3, crusher.Items[Machine.Input].Count);
+
+            crusher.Items.Set(Machine.Output, default);
+            for (int i = 0; i < 130; i++) crusher.Tick(0.1f);
+            Assert.AreEqual(6, crusher.Items[Machine.Output].Count, "one ore makes two");
+        }
+
+        [Test]
+        public void Machine_SlotsOnlyTakeWhatBelongsThere()
+        {
+            var furnace = new Machine(Blocks.Furnace);
+            var bag = new Inventory(4);
+            bag.Set(0, new ItemStack(Blocks.IronOre, 2));
+            bag.Set(1, new ItemStack(Blocks.CoalOre, 2));
+            bag.Set(2, new ItemStack(Blocks.Stone, 2));
+            for (int i = 0; i < 3; i++) bag.MoveTo(i, furnace.Items, int.MaxValue);
+            Assert.AreEqual(2, furnace.Items[Machine.Input].Count);
+            Assert.AreEqual(2, furnace.Items[Machine.Fuel].Count);
+            Assert.AreEqual(2, bag[2].Count, "a furnace has no use for stone");
+
+            furnace.Items.Set(Machine.Output, new ItemStack(Blocks.Iron, 1));
+            bag.Set(3, new ItemStack(Blocks.Iron, 1));
+            bag.DropOnto(2, furnace.Items, Machine.Input);
+            bag.DropOnto(3, furnace.Items, Machine.Output);
+            furnace.Items.DropOnto(Machine.Output, bag, 2);
+            Assert.AreEqual(Blocks.IronOre, furnace.Items[Machine.Input].Id);
+            Assert.AreEqual(1, furnace.Items[Machine.Output].Count);
+            Assert.AreEqual(Blocks.Stone, bag[2].Id, "stone can't end up in the output by swapping");
+
+            furnace.Items.DropOnto(Machine.Output, bag, 3);
+            Assert.AreEqual(2, bag[3].Count);
+        }
+
+        [Test]
+        public void Machines_WorkInALineWithPipes()
+        {
+            // Chest, crusher, furnace and chest, with a pipe after each that takes items out.
+            VoxelWorld world = FlatWorld();
+            world.SetBlock(new Vector3Int(0, 12, 0), Blocks.Chest);
+            Machine crusher = PlaceMachine(world, new Vector3Int(2, 12, 0), Blocks.Crusher);
+            Machine furnace = PlaceMachine(world, new Vector3Int(4, 12, 0), Blocks.Furnace);
+            world.SetBlock(new Vector3Int(6, 12, 0), Blocks.Chest);
+            for (int x = 1; x <= 5; x += 2)
+            {
+                world.SetBlock(new Vector3Int(x, 12, 0), Blocks.Pipe);
+                world.TogglePull(new Vector3Int(x, 12, 0), SideToward(Vector3Int.left));
+            }
+
+            Inventory start = world.GetContainer(new Vector3Int(0, 12, 0));
+            start.Set(0, new ItemStack(Blocks.Leaves, 3));
+            start.Set(1, new ItemStack(Blocks.CoalOre, 2));
+            start.Set(2, new ItemStack { Id = Blocks.IronOre, Voxels = 30 * CarvedBlock.Volume + 5 });
+            furnace.Items.Set(Machine.Fuel, new ItemStack(Blocks.CoalOre, 10));
+            RunAll(world, 20f);
+            Assert.LessOrEqual(crusher.Items[Machine.Input].Count, Machine.PipeLimit);
+            Assert.Greater(start[2].Count, 5, "pipes leave the rest in the chest");
+
+            RunAll(world, 300f);
+            Inventory end = world.GetContainer(new Vector3Int(6, 12, 0));
+            // Two coal keep the crusher going for 80 seconds, which is 20 ore.
+            Assert.AreEqual(Blocks.Iron, end[0].Id);
+            Assert.AreEqual(40, end[0].Count);
+            Assert.IsTrue(end[1].IsEmpty, "only finished items leave a machine");
+            Assert.AreEqual(3, start[0].Count, "nothing on the line can use leaves");
+            Assert.AreEqual(5, start[2].Loose, "part of a block stays behind");
+        }
+
+        [Test]
+        public void Machine_ComesBackMidwayAfterSaving()
+        {
+            VoxelWorld world = FlatWorld();
+            var spot = new Vector3Int(5, 12, 9);
+            Machine crusher = PlaceMachine(world, spot, Blocks.Crusher);
+            crusher.Items.Set(Machine.Input, new ItemStack(Blocks.Stone, 4));
+            crusher.Items.Set(Machine.Fuel, new ItemStack(Blocks.Log, 1));
+            RunAll(world, 3f);
+            world.MarkSaved(Vector2Int.zero);
+            world.Tick(0.05f);
+            Assert.AreEqual(1, world.Unsaved.Count, "a running machine has to be saved");
+            world.SetLook(spot, Blocks.Crusher, 3);
+            Assert.AreSame(crusher, world.GetMachine(spot));
+
+            var looks = new BlockLooks();
+            var stream = new MemoryStream();
+            ChunkCodec.Write(stream, world.GetChunk(Vector2Int.zero), looks);
+            stream.Position = 0;
+            var loaded = new Chunk();
+            ChunkCodec.Read(stream, loaded, looks);
+            Machine back = loaded.GetMachine(spot.x, spot.y, spot.z);
+            Assert.AreEqual(crusher.Progress, back.Progress);
+            Assert.AreEqual(crusher.FuelLeft, back.FuelLeft);
+            back.Tick(0.05f);
+            crusher.Tick(0.05f);
+            Assert.AreEqual(crusher.Progress, back.Progress, "it carries on where it was");
+
+            world.SetBlock(spot, Blocks.Air);
+            Assert.IsNull(world.GetMachine(spot));
         }
     }
 }

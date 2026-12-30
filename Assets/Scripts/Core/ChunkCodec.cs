@@ -8,13 +8,13 @@ namespace MinerBuilder
 {
     /// <summary>
     /// Reads and writes one chunk. A chunk starts with a list of the block and look names it uses,
-    /// then stores each block as a position in that list, then the carved blocks, the items in containers
-    /// and the pipes that are doing something. All compressed.
+    /// then stores each block as a position in that list, then the carved blocks, the items in containers,
+    /// the pipes that are doing something and the machines. All compressed.
     /// </summary>
     public static class ChunkCodec
     {
-        // Version 2 added carved blocks, version 3 containers and version 4 pipes.
-        const byte Version = 4;
+        // Version 2 added carved blocks, version 3 containers, version 4 pipes and version 5 machines.
+        const byte Version = 5;
         const int BlockCount = Chunk.Size * Chunk.Size * Chunk.Height;
 
         public static void Write(Stream stream, Chunk chunk, BlockLooks looks)
@@ -25,6 +25,7 @@ namespace MinerBuilder
             var carved = new List<(int Cell, CarvedBlock Block)>();
             var containers = new List<(int Cell, Inventory Items)>();
             var pipes = new List<(int Cell, Pipe Pipe)>();
+            var machines = new List<(int Cell, Machine Machine)>();
 
             int cell = 0;
             for (int y = 0; y < Chunk.Height; y++)
@@ -45,6 +46,8 @@ namespace MinerBuilder
                 if (container != null) containers.Add((cell, container));
                 Pipe pipe = chunk.GetPipe(x, y, z);
                 if (pipe != null && !pipe.IsIdle) pipes.Add((cell, pipe));
+                Machine machine = chunk.GetMachine(x, y, z);
+                if (machine != null) machines.Add((cell, machine));
                 cells[cell++] = index;
             }
 
@@ -80,6 +83,15 @@ namespace MinerBuilder
                 {
                     writer.Write(position);
                     pipe.Write(writer);
+                }
+
+                writer.Write(machines.Count);
+                foreach ((int position, Machine machine) in machines)
+                {
+                    writer.Write(position);
+                    writer.Write(machine.Progress);
+                    writer.Write(machine.FuelLeft);
+                    writer.Write(machine.FuelTotal);
                 }
             }
         }
@@ -135,6 +147,14 @@ namespace MinerBuilder
                     pipes[position] = Pipe.Read(reader);
                 }
 
+                var machines = new Dictionary<int, (float Progress, float FuelLeft, float FuelTotal)>();
+                int machineCount = version < 5 ? 0 : reader.ReadInt32();
+                for (int i = 0; i < machineCount; i++)
+                {
+                    int position = reader.ReadInt32();
+                    machines[position] = (reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                }
+
                 int cell = 0;
                 for (int y = 0; y < Chunk.Height; y++)
                 for (int z = 0; z < Chunk.Size; z++)
@@ -154,6 +174,7 @@ namespace MinerBuilder
                         for (int i = 0; container != null && i < Mathf.Min(stored.Length, container.Size); i++) container.Set(i, stored[i]);
                     }
                     if (pipes.TryGetValue(cell, out Pipe pipe) && Blocks.Get(chunk[x, y, z]).IsPipe) chunk.SetPipe(x, y, z, pipe);
+                    if (machines.TryGetValue(cell, out var timers)) chunk.GetMachine(x, y, z)?.Restore(timers.Progress, timers.FuelLeft, timers.FuelTotal);
                     cell++;
                 }
             }

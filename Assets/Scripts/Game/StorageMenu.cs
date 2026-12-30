@@ -6,8 +6,8 @@ using UnityEngine.InputSystem;
 namespace MinerBuilder
 {
     /// <summary>
-    /// The item screen. Right-clicking a chest opens it with the chest's slots, E opens it with the
-    /// things you can make. The hotbar is below either one.
+    /// The item screen. Right-clicking a chest or machine opens it with the slots in there, E opens it
+    /// with the things you can make. The hotbar is always below.
     /// </summary>
     public sealed class StorageMenu : MonoBehaviour
     {
@@ -15,6 +15,7 @@ namespace MinerBuilder
         const float SlotSize = 84f;
         const float SlotStep = 92f;
         const string ChestHint = "Click to move a pile   Right click to move one   Drag to rearrange";
+        const string MachineHint = "Click to move a pile   Right click to move one";
         const string MakeHint = "Drag to rearrange your hotbar";
 
         sealed class RecipeRow
@@ -30,11 +31,15 @@ namespace MinerBuilder
 
         readonly List<ItemSlot> hotbarSlots = new List<ItemSlot>();
         readonly List<ItemSlot> chestSlots = new List<ItemSlot>();
+        readonly ItemSlot[] machineSlots = new ItemSlot[Machine.Slots];
         readonly List<RecipeRow> recipeRows = new List<RecipeRow>();
-        GameObject screen, chestPage, makePage;
-        UnityEngine.UI.Text title, status;
+        GameObject screen, chestPage, machinePage, makePage;
+        UnityEngine.UI.Text title, status, machineHelp;
+        RectTransform progressFill, fuelFill;
         BlockIcon ghost;
+        // The slots that are open, of a chest or a machine. Null on the Make page.
         Inventory chest;
+        Machine machine;
         ItemSlot hovered, dragged;
 
         void Start()
@@ -44,12 +49,12 @@ namespace MinerBuilder
             Ui.EnsureEventSystem();
             Build();
             screen.SetActive(false);
-            interactor.ContainerOpened += OpenChest;
+            interactor.ContainerOpened += OpenBlock;
         }
 
         void OnDestroy()
         {
-            interactor.ContainerOpened -= OpenChest;
+            interactor.ContainerOpened -= OpenBlock;
             Listen(false);
         }
 
@@ -61,27 +66,35 @@ namespace MinerBuilder
             if (screen.activeSelf)
             {
                 if (keyboard.eKey.wasPressedThisFrame || keyboard.escapeKey.wasPressedThisFrame) Close();
+                else if (machine != null) ShowTimers();
             }
-            else if (player.HasControl && keyboard.eKey.wasPressedThisFrame) Open(null, "Make");
+            else if (player.HasControl && keyboard.eKey.wasPressedThisFrame) Open(null, null, "Make");
         }
 
-        void OpenChest(Vector3Int block)
+        void OpenBlock(Vector3Int block)
         {
-            Open(worldView.World.GetContainer(block), Blocks.Get(worldView.World.GetBlock(block)).Name);
+            ushort id = worldView.World.GetBlock(block);
+            machineHelp.text = DescribeMachine(id);
+            Open(worldView.World.GetContainer(block), worldView.World.GetMachine(block), Blocks.Get(id).Name);
         }
 
-        void Open(Inventory container, string heading)
+        void Open(Inventory container, Machine openedMachine, string heading)
         {
             chest = container;
+            machine = openedMachine;
             title.text = heading;
-            chestPage.SetActive(chest != null);
+            chestPage.SetActive(chest != null && machine == null);
+            machinePage.SetActive(machine != null);
             makePage.SetActive(chest == null);
             for (int i = 0; i < chestSlots.Count; i++)
             {
-                bool used = chest != null && i < chest.Size;
+                bool used = chest != null && machine == null && i < chest.Size;
                 chestSlots[i].gameObject.SetActive(used);
                 if (used) chestSlots[i].Bind(chest, i);
             }
+
+            for (int i = 0; machine != null && i < machineSlots.Length; i++) machineSlots[i].Bind(chest, i);
+            if (machine != null) ShowTimers();
 
             player.SetMenuOpen(true);
             screen.SetActive(true);
@@ -181,8 +194,11 @@ namespace MinerBuilder
             for (ushort id = 0; id < Blocks.Count; id++) most = Mathf.Max(most, Blocks.Get(id).Slots);
             for (int i = 0; i < most; i++) chestSlots.Add(AddSlot(chestPage.transform, i % Columns, 192f - i / Columns * SlotStep));
 
+            BuildMachinePage(panel);
+
             makePage = AddPage("Make", panel);
-            for (int i = 0; i < Recipe.All.Count; i++) recipeRows.Add(AddRecipe(Recipe.All[i], 192f - i * SlotStep));
+            for (int i = 0; i < Recipe.All.Count; i++)
+                recipeRows.Add(AddRecipe(Recipe.All[i], new Vector2(i % 2 * 418f - 209f, 192f - i / 2 * SlotStep)));
 
             Ui.AddText("Hotbar Label", panel, Ui.Center, new Vector2(-210f, -90f), new Vector2(400f, 40f), 24, TextAnchor.MiddleLeft).text = "Hotbar";
             for (int i = 0; i < BlockInteractor.HotbarSize; i++)
@@ -195,6 +211,47 @@ namespace MinerBuilder
             status = Ui.AddText("Status", panel, Ui.Center, new Vector2(0f, -260f), new Vector2(820f, 50f), 22, TextAnchor.MiddleCenter);
             ghost = Ui.Add<BlockIcon>("Dragged", screen.transform, Ui.Center, Vector2.zero, Vector2.one * SlotSize);
             ghost.gameObject.SetActive(false);
+        }
+
+        void BuildMachinePage(Transform panel)
+        {
+            machinePage = AddPage("Machine", panel);
+            Transform page = machinePage.transform;
+            machineSlots[Machine.Input] = AddSlot(page, 0, 192f);
+            machineSlots[Machine.Fuel] = AddSlot(page, 0, 8f);
+            machineSlots[Machine.Output] = AddSlot(page, 3, 100f);
+            progressFill = AddBar("Progress", page, new Vector2(-230f, 100f), new Vector2(150f, 16f));
+            fuelFill = AddBar("Fuel Left", page, new Vector2(-368f, 100f), new Vector2(SlotSize, 16f));
+            Ui.AddText("Fuel Label", page, Ui.Center, new Vector2(-250f, 8f), new Vector2(130f, 40f), 24, TextAnchor.MiddleLeft).text = "Fuel";
+            machineHelp = Ui.AddText("Help", page, Ui.Center, new Vector2(215f, 100f), new Vector2(390f, 250f), 22, TextAnchor.MiddleLeft);
+        }
+
+        static RectTransform AddBar(string label, Transform parent, Vector2 position, Vector2 size)
+        {
+            RectTransform back = Ui.AddImage(label, parent, Ui.Center, position, size, Ui.Control).rectTransform;
+            RectTransform fill = Ui.AddImage("Fill", back, Ui.Center, Vector2.zero, Vector2.zero, Ui.Accent).rectTransform;
+            Ui.Stretch(fill, 0f);
+            return fill;
+        }
+
+        void ShowTimers()
+        {
+            Process process = machine.Current;
+            progressFill.anchorMax = new Vector2(process == null ? 0f : Mathf.Clamp01(machine.Progress / process.Seconds), 1f);
+            fuelFill.anchorMax = new Vector2(machine.FuelTotal <= 0f ? 0f : Mathf.Clamp01(machine.FuelLeft / machine.FuelTotal), 1f);
+        }
+
+        static string DescribeMachine(ushort id)
+        {
+            var lines = new List<string>();
+            foreach (Process process in Process.All)
+                if (process.Machine == id) lines.Add($"{Blocks.Get(process.Takes).Name} makes {process.Makes.Count} {Blocks.Get(process.Makes.Id).Name}");
+
+            var fuels = new List<string>();
+            for (ushort fuel = 0; fuel < Blocks.Count; fuel++)
+                if (Blocks.Get(fuel).Burns > 0f) fuels.Add(Blocks.Get(fuel).Name);
+            lines.Add($"Burns {string.Join(" or ", fuels)}");
+            return string.Join("\n", lines);
         }
 
         static GameObject AddPage(string label, Transform parent)
@@ -219,17 +276,17 @@ namespace MinerBuilder
             return slot;
         }
 
-        RecipeRow AddRecipe(Recipe recipe, float y)
+        RecipeRow AddRecipe(Recipe recipe, Vector2 center)
         {
             Transform page = makePage.transform;
-            var row = new RecipeRow { Recipe = recipe, Icon = ItemSlot.Create("Makes", page, Ui.Center, new Vector2(-368f, y), SlotSize) };
+            var row = new RecipeRow { Recipe = recipe, Icon = ItemSlot.Create("Makes", page, Ui.Center, center + new Vector2(-159f, 0f), SlotSize) };
 
             var needs = new List<string>();
             foreach (KeyValuePair<ushort, int> need in recipe.Needs)
                 needs.Add($"{need.Value / CarvedBlock.Volume} {Blocks.Get(need.Key).Name}");
-            Ui.AddText("Needs", page, Ui.Center, new Vector2(-60f, y), new Vector2(480f, 60f), 24, TextAnchor.MiddleLeft).text =
-                $"{Blocks.Get(recipe.Makes.Id).Name}   needs {string.Join(", ", needs)}";
-            row.Button = Ui.AddTextButton("Make", page, new Vector2(320f, y), new Vector2(180f, 60f), Ui.Accent,
+            Ui.AddText("Needs", page, Ui.Center, center + new Vector2(-19f, 0f), new Vector2(170f, 70f), 22, TextAnchor.MiddleLeft).text =
+                $"{Blocks.Get(recipe.Makes.Id).Name}\nneeds {string.Join(", ", needs)}";
+            row.Button = Ui.AddTextButton("Make", page, center + new Vector2(135f, 0f), new Vector2(110f, 56f), Ui.Accent,
                 () => interactor.Inventory.Exchange(recipe.Needs, recipe.Makes)).GetComponentInParent<UnityEngine.UI.Button>();
             return row;
         }
@@ -237,8 +294,7 @@ namespace MinerBuilder
         void Refresh()
         {
             foreach (ItemSlot slot in hotbarSlots) Show(slot, slot.Inventory[slot.Index]);
-            if (chest != null)
-                for (int i = 0; i < chest.Size; i++) Show(chestSlots[i], chest[i]);
+            for (int i = 0; chest != null && i < chest.Size; i++) Show(machine != null ? machineSlots[i] : chestSlots[i], chest[i]);
             foreach (RecipeRow row in recipeRows)
             {
                 Show(row.Icon, row.Recipe.Makes);
@@ -246,7 +302,7 @@ namespace MinerBuilder
             }
 
             ItemStack pointed = hovered != null ? hovered.Inventory[hovered.Index] : default;
-            status.text = pointed.IsEmpty ? chest != null ? ChestHint : MakeHint : Describe(pointed);
+            status.text = !pointed.IsEmpty ? Describe(pointed) : machine != null ? MachineHint : chest != null ? ChestHint : MakeHint;
         }
 
         void Show(ItemSlot slot, ItemStack stack) => slot.Show(stack, worldView.Atlas, LookOf(stack.Id));
