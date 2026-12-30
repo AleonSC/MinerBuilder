@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace MinerBuilder
 {
-    /// <summary>One texture holding every block tile: the built-in styles, then the player's own looks.</summary>
+    /// <summary>One texture holding every block tile: the built-in styles, items, then the player's own looks.</summary>
     public sealed class BlockAtlas
     {
         public const int TileSize = 16;
@@ -25,7 +25,9 @@ namespace MinerBuilder
 
             for (int style = 0; style < BlockLooks.Styles.Length; style++)
             for (int texture = 0; texture < Blocks.Textures.Count; texture++)
-                SetTile(BlockLooks.StyleTile(style, texture), LoadTile($"{BlockLooks.Styles[style]}/{Blocks.Textures[texture]}"));
+                SetTile(BlockLooks.StyleTile(style, texture), LoadTile($"Blocks/{BlockLooks.Styles[style]}/{Blocks.Textures[texture]}"));
+            for (int texture = 0; texture < Blocks.ItemTextures.Count; texture++)
+                SetTile(BlockLooks.ItemTile(texture), LoadTile($"Items/{Blocks.ItemTextures[texture]}"));
         }
 
         public Color32[] GetTile(int tile) => tiles[tile];
@@ -50,11 +52,11 @@ namespace MinerBuilder
 
         static Color32[] LoadTile(string path)
         {
-            var texture = Resources.Load<Texture2D>("Blocks/" + path);
+            var texture = Resources.Load<Texture2D>(path);
             if (texture != null && texture.isReadable && texture.width == TileSize && texture.height == TileSize)
                 return texture.GetPixels32();
 
-            Debug.LogError($"Block texture '{path}' must be a readable {TileSize}x{TileSize} PNG in Assets/Resources/Blocks.");
+            Debug.LogError($"Texture '{path}' must be a readable {TileSize}x{TileSize} PNG in Assets/Resources.");
             var missing = new Color32[TileSize * TileSize];
             for (int i = 0; i < missing.Length; i++) missing[i] = new Color32(255, 0, 255, 255);
             return missing;

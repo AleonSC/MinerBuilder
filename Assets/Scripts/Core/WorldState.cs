@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 
@@ -9,8 +10,8 @@ namespace MinerBuilder
     /// </summary>
     public sealed class WorldState
     {
-        // Version 1 counted items in whole blocks instead of voxels.
-        const byte Version = 2;
+        // Version 1 counted items in whole blocks instead of voxels. Version 3 added what lies on the ground.
+        const byte Version = 3;
 
         public int Seed;
         /// <summary>False until the player has been in the world.</summary>
@@ -19,6 +20,7 @@ namespace MinerBuilder
         public float Yaw, Pitch;
         public int SelectedSlot;
         public ItemStack[] Items = new ItemStack[0];
+        public List<(ItemStack Stack, Vector3 Position)> Drops = new List<(ItemStack, Vector3)>();
         /// <summary>The look given to newly placed blocks, by block id.</summary>
         public byte[] PlacingLooks = new byte[Blocks.Count];
 
@@ -27,9 +29,7 @@ namespace MinerBuilder
             writer.Write(Version);
             writer.Write(Seed);
             writer.Write(HasPlayer);
-            writer.Write(Position.x);
-            writer.Write(Position.y);
-            writer.Write(Position.z);
+            WritePosition(writer, Position);
             writer.Write(Yaw);
             writer.Write(Pitch);
             writer.Write(SelectedSlot);
@@ -43,6 +43,13 @@ namespace MinerBuilder
                 writer.Write(Blocks.Get(block).Name);
                 writer.Write(looks.NameOf(block, PlacingLooks[block]));
             }
+
+            writer.Write(Drops.Count);
+            foreach ((ItemStack stack, Vector3 position) in Drops)
+            {
+                stack.Write(writer);
+                WritePosition(writer, position);
+            }
         }
 
         public static WorldState Read(BinaryReader reader, BlockLooks looks)
@@ -54,7 +61,7 @@ namespace MinerBuilder
             {
                 Seed = reader.ReadInt32(),
                 HasPlayer = reader.ReadBoolean(),
-                Position = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()),
+                Position = ReadPosition(reader),
                 Yaw = reader.ReadSingle(),
                 Pitch = reader.ReadSingle(),
                 SelectedSlot = reader.ReadInt32(),
@@ -74,8 +81,21 @@ namespace MinerBuilder
                 string look = reader.ReadString();
                 if (Blocks.TryFind(name, out ushort id)) state.PlacingLooks[id] = looks.Find(id, look);
             }
+
+            int dropCount = version < 3 ? 0 : ReadCount(reader);
+            for (int i = 0; i < dropCount; i++) state.Drops.Add((ItemStack.Read(reader), ReadPosition(reader)));
             return state;
         }
+
+        static void WritePosition(BinaryWriter writer, Vector3 position)
+        {
+            writer.Write(position.x);
+            writer.Write(position.y);
+            writer.Write(position.z);
+        }
+
+        static Vector3 ReadPosition(BinaryReader reader) =>
+            new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
 
         static int ReadCount(BinaryReader reader)
         {

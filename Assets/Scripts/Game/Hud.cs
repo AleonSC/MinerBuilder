@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace MinerBuilder
 {
-    /// <summary>Crosshair, hotbar, mining bar and save warnings. Builds its own canvas.</summary>
+    /// <summary>Crosshair, hotbar, hints and save warnings. Builds its own canvas.</summary>
     public sealed class Hud : MonoBehaviour
     {
         const float SlotSize = 72f;
@@ -15,8 +15,6 @@ namespace MinerBuilder
         readonly ItemSlot[] slots = new ItemSlot[BlockInteractor.HotbarSize];
         UnityEngine.UI.Text itemName, hint;
         UnityEngine.UI.Text problem;
-        RectTransform miningBar;
-        RectTransform miningFill;
 
         void Start()
         {
@@ -42,13 +40,12 @@ namespace MinerBuilder
             ItemStack held = interactor.Inventory[interactor.SelectedSlot];
             itemName.text = interactor.Refusal != "" ? interactor.Refusal
                 : held.IsEmpty ? ""
+                : Blocks.Get(held.Id).Uses > 0 ? $"{Blocks.Get(held.Id).Name}, {held.UsesLeft} uses left"
                 : interactor.Chiselling ? $"{Blocks.Get(held.Id).Name}, {held.Voxels:N0} voxels"
                 : Blocks.Get(held.Id).Name;
             hint.text = interactor.Chiselling
                 ? $"Chisel, {interactor.ChiselSize} wide   R to change size   C to put away" : interactor.Hint;
 
-            miningBar.gameObject.SetActive(interactor.MiningProgress > 0f);
-            miningFill.anchorMax = new Vector2(interactor.MiningProgress, 1f);
             problem.text = saver.Problem;
         }
 
@@ -67,10 +64,6 @@ namespace MinerBuilder
 
             Ui.AddImage("Crosshair H", transform, Ui.Center, Vector2.zero, new Vector2(22f, 3f), Ui.Light);
             Ui.AddImage("Crosshair V", transform, Ui.Center, Vector2.zero, new Vector2(3f, 22f), Ui.Light);
-
-            miningBar = Ui.AddImage("Mining Bar", transform, Ui.Center, new Vector2(0f, -40f), new Vector2(120f, 10f), Ui.Panel).rectTransform;
-            miningFill = Ui.AddImage("Fill", miningBar, Ui.Center, Vector2.zero, Vector2.zero, Ui.Accent).rectTransform;
-            Ui.Stretch(miningFill, 0f);
 
             float step = SlotSize + SlotGap;
             for (int i = 0; i < slots.Length; i++)

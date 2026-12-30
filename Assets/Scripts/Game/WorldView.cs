@@ -31,6 +31,8 @@ namespace MinerBuilder
         public bool CanSave { get; private set; }
         public BlockLooks Looks { get; private set; }
         public BlockAtlas Atlas { get; private set; }
+        /// <summary>What things look like in the hand, on the ground and in pipes.</summary>
+        public ItemModels Models { get; private set; }
         /// <summary>Draws anything textured from <see cref="Atlas"/>.</summary>
         public Material BlockMaterial => material;
 
@@ -38,6 +40,7 @@ namespace MinerBuilder
         {
             Looks = new BlockLooks();
             Atlas = new BlockAtlas();
+            Models = new ItemModels(Atlas.GetTile);
             LookStore.Load(Looks, Atlas);
             Atlas.Apply();
             Looks.CurrentChanged += OnCurrentLookChanged;
@@ -75,6 +78,7 @@ namespace MinerBuilder
                 if (!LoadChunk(chunk, coord)) terrain.Generate(chunk, coord);
             });
             World.BlockChanged += OnBlockChanged;
+            foreach ((ItemStack stack, Vector3 position) in State.Drops) World.Drops.Add(stack, position, Vector3.zero);
         }
 
         bool LoadChunk(Chunk chunk, Vector2Int coord)

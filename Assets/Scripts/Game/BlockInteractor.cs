@@ -9,6 +9,8 @@ namespace MinerBuilder
     public sealed class BlockInteractor : MonoBehaviour
     {
         public const int HotbarSize = 9;
+        /// <summary>All slots the player has. The hotbar comes first.</summary>
+        public const int InventorySize = HotbarSize * 4;
         const float RepeatInterval = 0.2f;
         static readonly int[] ChiselSizes = { 1, 2, 4, 8 };
 
@@ -21,7 +23,8 @@ namespace MinerBuilder
         readonly byte[] placingLooks = new byte[Blocks.Count];
         readonly Transform[] outlineBars = new Transform[12];
         readonly Dictionary<ushort, int> counts = new Dictionary<ushort, int>();
-        readonly Dictionary<ushort, int> drops = new Dictionary<ushort, int>();
+        readonly List<ItemStack> contents = new List<ItemStack>();
+        readonly System.Random random = new System.Random();
         Transform outline;
         float outlineSize;
         int chiselIndex = 2;
@@ -29,18 +32,26 @@ namespace MinerBuilder
         bool aiming;
         bool rightButtonSpent;
         Vector3Int target;
-        float minedSeconds;
         float nextUseTime;
 
         /// <summary>Raised when the look for placed blocks changes.</summary>
         public event System.Action PlacingLookChanged;
-        /// <summary>Raised with its position when the player opens a chest, machine or sorting pipe.</summary>
+        /// <summary>Raised with its position when the player opens a chest, machine, sorting pipe or crafting table.</summary>
         public event System.Action<Vector3Int> BlockOpened;
 
-        public Inventory Inventory { get; } = new Inventory(HotbarSize);
+        /// <summary>Raised after a block is mined, with what was hit.</summary>
+        public event System.Action<VoxelHit> BlockBroken;
+        /// <summary>Raised when the player places, chisels or throws something.</summary>
+        public event System.Action Swung;
+
+        public Inventory Inventory { get; } = new Inventory(InventorySize);
+        public Crafting Crafting { get; } = new Crafting();
+        /// <summary>The pile on the mouse pointer while the item screen is open.</summary>
+        public Inventory Carried { get; } = new Inventory(1);
         public int SelectedSlot { get; private set; }
         /// <summary>How far the current block is mined, from 0 to 1.</summary>
         public float MiningProgress { get; private set; }
+        public bool IsMining { get; private set; }
         /// <summary>Why the last use of the mouse did nothing, for the player to read. Otherwise empty.</summary>
         public string Refusal { get; private set; } = "";
         /// <summary>What right click does to the thing under the crosshair, if that isn't obvious. Otherwise empty.</summary>
@@ -55,7 +66,9 @@ namespace MinerBuilder
             outline = CreateOutline();
 
             WorldState state = worldView.State;
-            for (int i = 0; i < Mathf.Min(HotbarSize, state.Items.Length); i++) Inventory.Set(i, state.Items[i]);
+            for (int i = 0; i < Mathf.Min(InventorySize, state.Items.Length); i++) Inventory.Set(i, state.Items[i]);
+            // The game was closed with these still on the item screen.
+            for (int i = InventorySize; i < state.Items.Length; i++) Give(state.Items[i]);
             SelectedSlot = Mathf.Clamp(state.SelectedSlot, 0, HotbarSize - 1);
             state.PlacingLooks.CopyTo(placingLooks, 0);
             PlacingLookChanged?.Invoke();
@@ -63,8 +76,10 @@ namespace MinerBuilder
 
         public void SaveTo(WorldState state)
         {
-            state.Items = new ItemStack[HotbarSize];
-            for (int i = 0; i < HotbarSize; i++) state.Items[i] = Inventory[i];
+            var items = new List<ItemStack>();
+            foreach (Inventory inventory in new[] { Inventory, Crafting.Grid, Carried })
+                for (int i = 0; i < inventory.Size; i++) items.Add(inventory[i]);
+            state.Items = items.ToArray();
             state.SelectedSlot = SelectedSlot;
             placingLooks.CopyTo(state.PlacingLooks, 0);
         }
@@ -80,6 +95,7 @@ namespace MinerBuilder
             if (active)
             {
                 SelectSlot(mouse, keyboard);
+                if (keyboard.qKey.wasPressedThisFrame) ThrowOne();
                 if (keyboard.cKey.wasPressedThisFrame) Chiselling = !Chiselling;
                 if (Chiselling && keyboard.rKey.wasPressedThisFrame) chiselIndex = (chiselIndex + 1) % ChiselSizes.Length;
             }
@@ -139,28 +155,67 @@ namespace MinerBuilder
 
         void Mine(bool mining)
         {
-            if (!mining || hit.Block != target) minedSeconds = 0f;
+            IsMining = mining;
+            if (!mining || hit.Block != target) MiningProgress = 0f;
             target = hit.Block;
-            MiningProgress = 0f;
             if (!mining) return;
 
-            BlockType block = Blocks.Get(hit.Id);
-            Vector3Int corner = hit.Block * CarvedBlock.Size;
-            if (!CanCollect(corner, CarvedBlock.Size)) return;
+            CountVoxels(hit.Block * CarvedBlock.Size, CarvedBlock.Size);
+            foreach (ushort id in counts.Keys)
+                if (!Blocks.Get(id).Mineable) return;
 
-            minedSeconds += Time.deltaTime;
-            if (minedSeconds < block.Hardness)
-            {
-                MiningProgress = minedSeconds / block.Hardness;
-                return;
-            }
-
-            minedSeconds = 0f;
-            worldView.World.SetBlock(hit.Block, Blocks.Air);
-            Collect();
+            BlockType tool = Blocks.Get(Inventory[SelectedSlot].Id);
+            MiningProgress += Time.deltaTime / Blocks.Get(hit.Id).SecondsToMine(tool);
+            if (MiningProgress >= 1f) Break(tool);
         }
 
-        /// <summary>Opens a chest, machine or sorting pipe, or switches a pipe's end. Returns false for anything else.</summary>
+        void Break(BlockType tool)
+        {
+            VoxelHit broken = hit;
+            MiningProgress = 0f;
+            contents.Clear();
+            foreach (KeyValuePair<ushort, int> count in counts)
+            {
+                BlockType block = Blocks.Get(count.Key);
+                if (block.DropsFor(tool)) contents.Add(new ItemStack { Id = block.Drop, Voxels = count.Value });
+            }
+            worldView.World.AddContents(broken.Block, contents);
+            worldView.World.SetBlock(broken.Block, Blocks.Air);
+
+            foreach (ItemStack stack in contents)
+            {
+                var side = new Vector3((float)random.NextDouble() - 0.5f, 0f, (float)random.NextDouble() - 0.5f);
+                worldView.World.Drops.Add(stack, broken.Block + new Vector3(0.5f, 0.3f, 0.5f) + side * 0.5f, side * 2f + Vector3.up * 2f);
+            }
+            Inventory.Wear(SelectedSlot);
+            BlockBroken?.Invoke(broken);
+        }
+
+        /// <summary>Throws a pile where the player is looking.</summary>
+        public void Throw(ItemStack stack)
+        {
+            if (stack.IsEmpty) return;
+            // Long enough to land before it can be picked up again.
+            worldView.World.Drops.Add(stack, head.position + Vector3.down * 0.4f, head.forward * 5f + Vector3.up * 1.5f, wait: 1.2f);
+            Swung?.Invoke();
+        }
+
+        void ThrowOne()
+        {
+            ItemStack held = Inventory[SelectedSlot];
+            held.Voxels = Mathf.Min(held.Voxels, CarvedBlock.Volume);
+            if (Inventory.TakeVoxels(SelectedSlot, held.Voxels)) Throw(held);
+        }
+
+        /// <summary>Puts a pile into the inventory. What doesn't fit lands at the player's feet.</summary>
+        void Give(ItemStack stack)
+        {
+            if (stack.IsEmpty) return;
+            stack.Voxels = Inventory.AddVoxels(stack.Id, stack.Voxels);
+            worldView.World.Drops.Add(stack, player.transform.position + Vector3.up * 0.1f, Vector3.zero);
+        }
+
+        /// <summary>Opens a chest, machine, sorting pipe or crafting table, or switches a pipe's end. Returns false for anything else.</summary>
         bool UseBlock()
         {
             int end = AimedPipeEnd();
@@ -170,7 +225,7 @@ namespace MinerBuilder
                 return true;
             }
             BlockType block = Blocks.Get(hit.Id);
-            if (block.Slots == 0 && !block.IsSorter) return false;
+            if (block.Slots == 0 && !block.IsSorter && !block.IsTable) return false;
             BlockOpened?.Invoke(hit.Block);
             return true;
         }
@@ -192,6 +247,18 @@ namespace MinerBuilder
                 Hint = worldView.World.PullsFrom(hit.Block, end) ? "Takes items out   Right click to put them in instead"
                     : "Puts items in   Right click to take them out instead";
             else if (Blocks.Get(hit.Id).IsSorter) Hint = DescribeFilter(worldView.World.GetPipe(hit.Block).Filter);
+            else if (Blocks.Get(hit.Id).Mineable && !Blocks.Get(hit.Id).DropsFor(Blocks.Get(Inventory[SelectedSlot].Id)))
+                Hint = $"Drops nothing without {DescribeTool(Blocks.Get(hit.Id))}";
+        }
+
+        /// <summary>The least that gets something out of a block, in words.</summary>
+        static string DescribeTool(BlockType block)
+        {
+            if (block.MinTier > 1)
+                for (ushort id = 0; id < Blocks.Count; id++)
+                    if (Blocks.Get(id).Tool == block.MinedWith && Blocks.Get(id).Tier == block.MinTier)
+                        return $"a {Blocks.Get(id).Name.ToLowerInvariant()} or better";
+            return $"a {block.MinedWith.ToString().ToLowerInvariant()}";
         }
 
         static string DescribeFilter(List<ushort> filter)
@@ -208,17 +275,22 @@ namespace MinerBuilder
         {
             ItemStack held = Inventory[SelectedSlot];
             Vector3Int spot = hit.Block + hit.Normal;
-            if (held.Count == 0 || worldView.World.GetBlock(spot) != Blocks.Air) return;
+            if (held.Count == 0 || Blocks.Get(held.Id).IsItem || worldView.World.GetBlock(spot) != Blocks.Air) return;
             if (VoxelPhysics.Overlaps(player.Body, spot, 1f)) return;
-            if (worldView.World.SetBlock(spot, held.Id, placingLooks[held.Id])) Inventory.TakeVoxels(SelectedSlot, CarvedBlock.Volume);
+            if (!worldView.World.SetBlock(spot, held.Id, placingLooks[held.Id])) return;
+            Inventory.TakeVoxels(SelectedSlot, CarvedBlock.Volume);
+            Swung?.Invoke();
         }
 
         void Cut()
         {
             Vector3Int corner = ChiselCorner(hit.Voxel);
-            if (!CanCollect(corner, ChiselSize)) return;
+            CountVoxels(corner, ChiselSize);
+            Refusal = WhyNotCut(VoxelWorld.BlockOfVoxel(corner));
+            if (Refusal != "") return;
             worldView.World.RemoveVoxels(corner, ChiselSize);
-            Collect();
+            foreach (KeyValuePair<ushort, int> count in counts) Give(new ItemStack { Id = Blocks.Get(count.Key).Drop, Voxels = count.Value });
+            Swung?.Invoke();
         }
 
         void AddVoxels()
@@ -232,45 +304,41 @@ namespace MinerBuilder
             }
             if (held.IsEmpty || VoxelPhysics.Overlaps(player.Body, ToWorld(corner), ToWorld(ChiselSize))) return;
             int used = worldView.World.AddVoxels(corner, ChiselSize, held.Id, placingLooks[held.Id], held.Voxels);
-            if (used > 0) Inventory.TakeVoxels(SelectedSlot, used);
+            if (used == 0) return;
+            Inventory.TakeVoxels(SelectedSlot, used);
+            Swung?.Invoke();
         }
 
-        /// <summary>Works out what a cube of voxels drops, and whether it can be mined and carried.</summary>
-        bool CanCollect(Vector3Int corner, int size)
+        void CountVoxels(Vector3Int corner, int size)
         {
             counts.Clear();
-            drops.Clear();
-            Refusal = "";
             worldView.World.CountVoxels(corner, size, counts);
+        }
 
-            Vector3Int position = VoxelWorld.BlockOfVoxel(corner);
-            ushort id = worldView.World.GetBlock(position);
-            if (size < CarvedBlock.Size && !Blocks.Get(id).CanChisel)
+        /// <summary>Why the counted voxels can't be cut out, or nothing if they can.</summary>
+        string WhyNotCut(Vector3Int position)
+        {
+            ushort whole = worldView.World.GetBlock(position);
+            // Bedrock has no voxels to cut either.
+            if (whole != Blocks.Carved && !Blocks.Get(whole).CanChisel) return CantChisel(whole);
+            foreach (ushort id in counts.Keys)
             {
-                Refusal = CantChisel(id);
-                return false;
+                BlockType block = Blocks.Get(id);
+                if (!block.Mineable) return CantChisel(id);
+                if (!HasToolFor(block)) return $"You need {DescribeTool(block)} to chisel {block.Name}";
             }
+            return "";
+        }
 
-            foreach (KeyValuePair<ushort, int> count in counts)
-            {
-                BlockType block = Blocks.Get(count.Key);
-                if (!block.Mineable) return false;
-                drops.TryGetValue(block.Drop, out int before);
-                drops[block.Drop] = before + count.Value;
-            }
-
-            bool holdsItems = size == CarvedBlock.Size && worldView.World.AddContents(position, drops);
-            if (Inventory.HasRoomFor(drops)) return true;
-            Refusal = holdsItems ? "No room for what's inside" : "Inventory full";
+        /// <summary>True if any slot has something that can mine this. Chiselling doesn't wear it.</summary>
+        bool HasToolFor(BlockType block)
+        {
+            for (int i = 0; i < Inventory.Size; i++)
+                if (block.DropsFor(Blocks.Get(Inventory[i].Id))) return true;
             return false;
         }
 
         static string CantChisel(ushort id) => $"{Blocks.Get(id).Name} can't be chiselled";
-
-        void Collect()
-        {
-            foreach (KeyValuePair<ushort, int> drop in drops) Inventory.AddVoxels(drop.Key, drop.Value);
-        }
 
         /// <summary>Lines the chisel up with a grid of its own size, so cuts are even and stay in one block.</summary>
         Vector3Int ChiselCorner(Vector3Int voxel)

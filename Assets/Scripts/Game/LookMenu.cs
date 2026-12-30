@@ -25,6 +25,7 @@ namespace MinerBuilder
         [SerializeField] BlockInteractor interactor;
 
         readonly List<UnityEngine.UI.Image> blockFrames = new List<UnityEngine.UI.Image>();
+        readonly List<ushort> kinds = new List<ushort>();
         readonly List<BlockIcon> blockIcons = new List<BlockIcon>();
         readonly Cell[] cells = new Cell[PageSize];
         GameObject panel, picker;
@@ -80,8 +81,11 @@ namespace MinerBuilder
                 look = target.Look;
                 block = target.Id;
             }
-            else if (!interactor.Inventory[interactor.SelectedSlot].IsEmpty)
-                block = interactor.Inventory[interactor.SelectedSlot].Id;
+            else
+            {
+                ItemStack held = interactor.Inventory[interactor.SelectedSlot];
+                if (!held.IsEmpty && !Blocks.Get(held.Id).IsItem) block = held.Id;
+            }
 
             player.SetMenuOpen(true);
             panel.SetActive(true);
@@ -195,11 +199,13 @@ namespace MinerBuilder
             Ui.AddText("Close Hint", root, Ui.Center, new Vector2(385f, 360f), new Vector2(380f, 50f), 22, TextAnchor.MiddleRight).text = "F or Esc to close";
 
             // One row of tabs, narrower the more blocks there are.
-            float step = Mathf.Min(96f, 1146f / (Blocks.Count - 1)), tabSize = step - 10f;
             for (ushort id = 1; id < Blocks.Count; id++)
+                if (!Blocks.Get(id).IsItem) kinds.Add(id);
+            float step = Mathf.Min(96f, 1146f / kinds.Count), tabSize = step - 10f;
+            for (int i = 0; i < kinds.Count; i++)
             {
-                ushort kind = id;
-                UnityEngine.UI.Button button = Ui.AddButton(Blocks.Get(id).Name, root, new Vector2(-573f + tabSize / 2f + (id - 1) * step, 275f),
+                ushort kind = kinds[i];
+                UnityEngine.UI.Button button = Ui.AddButton(Blocks.Get(kind).Name, root, new Vector2(-573f + tabSize / 2f + i * step, 275f),
                     Vector2.one * tabSize, Ui.Control, () => { Select(kind, Looks.GetCurrent(kind)); message.text = ""; });
                 blockFrames.Add((UnityEngine.UI.Image)button.targetGraphic);
                 blockIcons.Add(Ui.Add<BlockIcon>("Icon", button.transform, Ui.Center, Vector2.zero, Vector2.one * (tabSize * 0.75f)));
@@ -273,7 +279,7 @@ namespace MinerBuilder
 
             for (int i = 0; i < blockIcons.Count; i++)
             {
-                var id = (ushort)(i + 1);
+                ushort id = kinds[i];
                 blockFrames[i].color = id == block ? Ui.Accent : Ui.Control;
                 blockIcons[i].Show(worldView.Atlas, id, Looks.Resolve(id, BlockLooks.Follow));
             }

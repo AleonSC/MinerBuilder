@@ -17,6 +17,7 @@ namespace MinerBuilder
         readonly List<(Vector3Int Position, Machine Machine)> machines = new List<(Vector3Int, Machine)>();
 
         public PipeNetwork Pipes { get; }
+        public ItemDrops Drops { get; }
         /// <summary>Every machine that was ever used, as of the last tick.</summary>
         public IReadOnlyList<(Vector3Int Position, Machine Machine)> Machines => machines;
 
@@ -30,6 +31,7 @@ namespace MinerBuilder
         {
             this.generate = generate;
             Pipes = new PipeNetwork(this);
+            Drops = new ItemDrops(this);
         }
 
         /// <summary>Runs all pipes and machines.</summary>
@@ -92,25 +94,15 @@ namespace MinerBuilder
         public Inventory GetContainer(Vector3Int p) => p.y < 0 || p.y >= Chunk.Height ? null
             : GetChunk(ChunkOf(p.x, p.z)).GetContainer(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask);
 
-        /// <summary>Adds everything stored in a chest or moving through a pipe. Returns false if there was nothing.</summary>
-        public bool AddContents(Vector3Int p, Dictionary<ushort, int> into)
+        /// <summary>Lists everything stored in a chest or moving through a pipe.</summary>
+        public void AddContents(Vector3Int p, List<ItemStack> into)
         {
-            bool any = false;
             Inventory container = GetContainer(p);
             for (int i = 0; container != null && i < container.Size; i++)
-            {
-                if (container[i].IsEmpty) continue;
-                AddTo(into, container[i].Id, container[i].Voxels);
-                any = true;
-            }
+                if (!container[i].IsEmpty) into.Add(container[i]);
 
             Pipe pipe = GetPipe(p);
-            for (int i = 0; pipe != null && i < pipe.Items.Count; i++)
-            {
-                AddTo(into, pipe.Items[i].Stack.Id, pipe.Items[i].Stack.Voxels);
-                any = true;
-            }
-            return any;
+            for (int i = 0; pipe != null && i < pipe.Items.Count; i++) into.Add(pipe.Items[i].Stack);
         }
 
         // Pipes. Sides are numbered like ChunkMesher.Directions and masks have one bit for each.

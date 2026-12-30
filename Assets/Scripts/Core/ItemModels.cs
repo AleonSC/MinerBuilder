@@ -1,0 +1,38 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace MinerBuilder
+{
+    /// <summary>
+    /// Models of everything that can be carried, one block big around their middle. Blocks are cubes,
+    /// pipes are a short piece of pipe and items are thin pictures.
+    /// </summary>
+    public sealed class ItemModels
+    {
+        // A straight piece of pipe with a ring at both ends.
+        const int LeftAndRight = (1 << 2) | (1 << 3);
+
+        readonly Func<int, Color32[]> pixelsOfTile;
+        readonly PipeShapes pipeShapes = new PipeShapes();
+        readonly Dictionary<(ushort Id, BlockLook Look), MeshData> models = new Dictionary<(ushort, BlockLook), MeshData>();
+
+        public ItemModels(Func<int, Color32[]> pixelsOfTile)
+        {
+            this.pixelsOfTile = pixelsOfTile;
+        }
+
+        public MeshData Get(ushort id, BlockLook look)
+        {
+            if (models.TryGetValue((id, look), out MeshData model)) return model;
+            BlockType block = Blocks.Get(id);
+            model = new MeshData();
+            if (block.IsItem) ChunkMesher.AddPicture(model, pixelsOfTile(look.Side), look.Side);
+            else if (block.IsPipe) ChunkMesher.AddShape(model, pipeShapes.Frame(LeftAndRight, LeftAndRight, LeftAndRight, block.IsSorter), look);
+            else ChunkMesher.AddCube(model, Vector3.zero, 1f, look);
+            for (int i = 0; i < model.Vertices.Count; i++) model.Vertices[i] -= Vector3.one * 0.5f;
+            models.Add((id, look), model);
+            return model;
+        }
+    }
+}

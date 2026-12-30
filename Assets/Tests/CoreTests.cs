@@ -155,7 +155,7 @@ namespace MinerBuilder.Tests
         {
             var looks = new BlockLooks();
             var used = new HashSet<int>();
-            for (int tile = 0; tile < BlockLooks.Styles.Length * Blocks.Textures.Count; tile++) used.Add(tile);
+            for (int tile = 0; tile < BlockLooks.ItemTile(Blocks.ItemTextures.Count); tile++) used.Add(tile);
 
             int added = 0;
             for (ushort block = 1; block < Blocks.Count; block++)
@@ -302,6 +302,7 @@ namespace MinerBuilder.Tests
                     Items = new[] { default, new ItemStack { Id = Blocks.IronOre, Voxels = 12 * CarvedBlock.Volume + 7 } },
                 };
                 state.PlacingLooks[Blocks.Sand] = BlockLooks.Fixed(5);
+                state.Drops.Add((new ItemStack { Id = Blocks.IronAxe, Voxels = 160 }, new Vector3(-2.5f, 9f, 40f)));
                 folder.SaveState(state);
                 folder.SaveState(state);
 
@@ -317,6 +318,9 @@ namespace MinerBuilder.Tests
                 Assert.AreEqual(12, loaded.Items[1].Count);
                 Assert.AreEqual(7, loaded.Items[1].Loose);
                 Assert.AreEqual(BlockLooks.Fixed(5), loaded.PlacingLooks[Blocks.Sand]);
+                Assert.AreEqual(1, loaded.Drops.Count);
+                Assert.AreEqual(10, loaded.Drops[0].Stack.UsesLeft);
+                Assert.AreEqual(state.Drops[0].Position, loaded.Drops[0].Position);
 
                 string file = Path.Combine(path, "world.dat");
                 byte[] whole = File.ReadAllBytes(file);
@@ -636,10 +640,10 @@ namespace MinerBuilder.Tests
             b.Set(0, new ItemStack(Blocks.Stone, 20));
             b.Set(1, new ItemStack(Blocks.Log, 1));
 
-            a.MoveTo(0, b, int.MaxValue);
+            a.MoveTo(0, b);
             Assert.AreEqual(11, a[0].Count, "what doesn't fit stays behind");
             Assert.AreEqual(Inventory.MaxStack, b[0].Count);
-            a.MoveTo(1, b, CarvedBlock.Volume);
+            Assert.AreEqual(0, a.MovePart(1, b, 1, CarvedBlock.Volume));
             Assert.AreEqual(5, a[1].Count, "no room at all");
 
             a.DropOnto(1, b, 1);
@@ -656,19 +660,227 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
-        public void Recipe_TakesAcrossSlotsOrDoesNothing()
+        public void Inventory_MovesPartsAndWithinItself()
         {
-            Recipe chest = Recipe.All[0];
-            var inventory = new Inventory(2);
-            inventory.Set(0, new ItemStack(Blocks.Log, 3));
-            Assert.IsFalse(inventory.Exchange(chest.Needs, chest.Makes));
-            Assert.AreEqual(3, inventory[0].Count);
+            var a = new Inventory(4);
+            a.Set(0, new ItemStack(Blocks.Stone, 5));
+            Assert.AreEqual(2 * CarvedBlock.Volume, a.MovePart(0, a, 3, 2 * CarvedBlock.Volume));
+            Assert.AreEqual(3, a[0].Count);
+            Assert.AreEqual(2, a[3].Count);
+            Assert.AreEqual(0, a.MovePart(0, a, 0, 1), "onto itself");
+            a.Set(1, new ItemStack(Blocks.Sand, 1));
+            Assert.AreEqual(0, a.MovePart(1, a, 0, 1), "other kinds don't mix");
 
-            inventory.Set(1, new ItemStack(Blocks.Log, 2));
-            Assert.IsFalse(inventory.CanExchange(chest.Needs, new ItemStack(Blocks.Chest, 1000)), "the result has to fit");
-            Assert.IsTrue(inventory.Exchange(chest.Needs, chest.Makes));
-            Assert.AreEqual(Blocks.Chest, inventory[0].Id);
-            Assert.AreEqual(1, inventory[1].Count);
+            a.MoveTo(0, a, 2, 4);
+            Assert.IsTrue(a[0].IsEmpty);
+            Assert.AreEqual(5, a[3].Count);
+            Assert.AreEqual(5, a.CountOf(Blocks.Stone));
+            a.MoveTo(3, a, 2, 4);
+            Assert.AreEqual(5, a[3].Count, "already there");
+        }
+
+        [Test]
+        public void Tools_WearOutAndNeverShareASlot()
+        {
+            var bag = new Inventory(3);
+            bag.Set(0, new ItemStack(Blocks.WoodenAxe, 1));
+            bag.Wear(0);
+            Assert.AreEqual(63, bag[0].UsesLeft);
+            Assert.AreEqual(0, bag.AddVoxels(Blocks.WoodenAxe, CarvedBlock.Volume));
+            Assert.AreEqual(63, bag[0].UsesLeft, "a new tool doesn't mend a worn one");
+            Assert.AreEqual(64, bag[1].UsesLeft);
+            Assert.AreEqual(CarvedBlock.Volume, bag.RoomFor(Blocks.WoodenAxe));
+            bag.DropOnto(0, bag, 1);
+            Assert.AreEqual(64, bag[0].UsesLeft, "they swap instead");
+
+            for (int i = 0; i < 63; i++) bag.Wear(0);
+            Assert.AreEqual(1, bag[0].UsesLeft);
+            bag.Wear(0);
+            Assert.IsTrue(bag[0].IsEmpty);
+            bag.Wear(0);
+            bag.Set(0, new ItemStack(Blocks.Stone, 1));
+            bag.Wear(0);
+            Assert.AreEqual(1, bag[0].Count, "only tools wear out");
+        }
+
+        [Test]
+        public void Tools_DecideSpeedAndDrops()
+        {
+            BlockType hand = Blocks.Get(Blocks.Air), stone = Blocks.Get(Blocks.Stone), ore = Blocks.Get(Blocks.IronOre), log = Blocks.Get(Blocks.Log);
+            BlockType wooden = Blocks.Get(Blocks.WoodenPickaxe), better = Blocks.Get(Blocks.StonePickaxe), axe = Blocks.Get(Blocks.IronAxe);
+            Assert.IsTrue(log.DropsFor(hand));
+            Assert.IsFalse(stone.DropsFor(hand));
+            Assert.IsFalse(stone.DropsFor(axe));
+            Assert.IsTrue(stone.DropsFor(wooden));
+            Assert.IsFalse(ore.DropsFor(wooden));
+            Assert.IsTrue(ore.DropsFor(better));
+            Assert.Less(log.SecondsToMine(axe), log.SecondsToMine(hand));
+            Assert.AreEqual(ore.SecondsToMine(hand), ore.SecondsToMine(wooden));
+            Assert.Less(ore.SecondsToMine(better), ore.SecondsToMine(wooden));
+        }
+
+        static void Lay(Crafting crafting, string shape, ushort p, ushort s = Blocks.Stick)
+        {
+            string[] rows = shape.Split('/');
+            for (int i = 0; i < 9; i++)
+            {
+                char letter = i / 3 < rows.Length && i % 3 < rows[i / 3].Length ? rows[i / 3][i % 3] : ' ';
+                crafting.Grid.Set(i, letter == ' ' ? default : new ItemStack(letter == 'S' ? s : p, 2));
+            }
+        }
+
+        [Test]
+        public void Crafting_FindsRecipesAnywhereAndMirrored()
+        {
+            var crafting = new Crafting();
+            Assert.IsNull(crafting.Current);
+            Lay(crafting, "PP/PS/ S", Blocks.Stone);
+            Assert.AreEqual(Blocks.StoneAxe, crafting.Current.Makes.Id);
+            Lay(crafting, " PP/ SP/ S", Blocks.Stone);
+            Assert.AreEqual(Blocks.StoneAxe, crafting.Current.Makes.Id, "mirrored and moved over");
+            Lay(crafting, " P/ S/ S", Blocks.Iron);
+            Assert.AreEqual(Blocks.IronShovel, crafting.Current.Makes.Id);
+            Lay(crafting, " P/ S/PS", Blocks.Iron);
+            Assert.IsNull(crafting.Current, "one thing too many");
+            Lay(crafting, "/ P/", Blocks.Log);
+            Assert.AreEqual(Blocks.Planks, crafting.Current.Makes.Id);
+            crafting.Grid.Set(4, new ItemStack { Id = Blocks.Log, Voxels = 100 });
+            Assert.IsNull(crafting.Current, "part of a block isn't enough");
+        }
+
+        [Test]
+        public void Crafting_UsesUpOneOfEachAndNeedsRoom()
+        {
+            var crafting = new Crafting();
+            Lay(crafting, "PPP/ S / S ", Blocks.Planks);
+            var hand = new Inventory(1);
+            Assert.IsTrue(crafting.Craft(hand));
+            Assert.AreEqual(Blocks.WoodenPickaxe, hand[0].Id);
+            Assert.AreEqual(1, crafting.Grid[0].Count);
+            Assert.IsFalse(crafting.Craft(hand), "a second pickaxe doesn't fit");
+            Assert.AreEqual(1, crafting.Grid[0].Count);
+
+            var bag = new Inventory(4);
+            crafting.CraftAll(bag);
+            Assert.AreEqual(Blocks.WoodenPickaxe, bag[0].Id);
+            Assert.IsTrue(bag[1].IsEmpty);
+            Assert.IsNull(crafting.Current);
+            Assert.IsTrue(crafting.Grid[0].IsEmpty);
+        }
+
+        [Test]
+        public void Crafting_LaysOutEveryRecipeAndLosesNothing()
+        {
+            foreach (Recipe recipe in Recipe.All)
+            {
+                var crafting = new Crafting();
+                var bag = new Inventory(10);
+                int total = 0;
+                foreach (KeyValuePair<ushort, int> need in recipe.Needs)
+                {
+                    bag.AddVoxels(need.Key, need.Value * 2 * CarvedBlock.Volume);
+                    total += need.Value * 2;
+                }
+                int Left()
+                {
+                    int count = 0;
+                    foreach (ushort id in recipe.Needs.Keys) count += bag.CountOf(id) + crafting.Grid.CountOf(id);
+                    return count;
+                }
+
+                // Something else in the way goes back first.
+                crafting.Grid.Set(8, new ItemStack(Blocks.Leaves, 1));
+                Assert.IsTrue(crafting.LayOut(recipe, bag));
+                Assert.AreSame(recipe, crafting.Current);
+                Assert.AreEqual(1, bag.CountOf(Blocks.Leaves));
+                Assert.IsTrue(crafting.LayOut(recipe, bag), "a second lot on top");
+                Assert.AreSame(recipe, crafting.Current);
+                Assert.IsFalse(crafting.LayOut(recipe, bag));
+                Assert.AreEqual(total, Left());
+                crafting.ReturnTo(bag);
+                Assert.IsNull(crafting.Current);
+                foreach (KeyValuePair<ushort, int> need in recipe.Needs) Assert.AreEqual(need.Value * 2, bag.CountOf(need.Key));
+            }
+        }
+
+        [Test]
+        public void Drops_FallJoinAndGetPickedUp()
+        {
+            VoxelWorld world = FlatWorld();
+            var bag = new Inventory(1);
+            Bounds away = BodyAt(20.5f, 10f, 0.5f);
+            for (int i = 0; i < 3; i++) world.Drops.Add(new ItemStack(Blocks.Sand, 2), new Vector3(3.3f + i * 0.2f, 12f, 3.5f), Vector3.up);
+            world.Drops.Add(new ItemStack(Blocks.WoodenAxe, 1), new Vector3(3.5f, 12f, 3.5f), Vector3.zero);
+            world.Drops.Add(new ItemStack(Blocks.WoodenAxe, 1), new Vector3(3.5f, 12f, 3.5f), Vector3.zero);
+            void Wait(float seconds, Bounds body)
+            {
+                for (float t = 0f; t < seconds; t += 0.05f) world.Drops.Tick(0.05f, body, bag);
+            }
+
+            Wait(3f, away);
+            Assert.AreEqual(3, world.Drops.All.Count, "sand joins up, tools don't");
+            foreach (ItemDrop drop in world.Drops.All)
+            {
+                Assert.AreEqual(10f, drop.Position.y, 0.01f);
+                Assert.AreEqual(0f, drop.Velocity.y, 1.1f);
+            }
+
+            // Something is built on top of them.
+            world.SetBlock(new Vector3Int(3, 10, 3), Blocks.Log);
+            Wait(2f, away);
+            foreach (ItemDrop drop in world.Drops.All) Assert.AreEqual(11f, drop.Position.y, 0.05f);
+
+            Wait(2f, BodyAt(4.8f, 10f, 3.5f));
+            Assert.AreEqual(2, world.Drops.All.Count, "there is only room for one kind");
+            Assert.IsFalse(bag[0].IsEmpty);
+            bag.Set(0, default);
+            Wait(2f, BodyAt(4.8f, 10f, 3.5f));
+            Assert.AreEqual(1, world.Drops.All.Count);
+        }
+
+        [Test]
+        public void Models_ShowOnlyTheVisiblePixelsAndFaceOut()
+        {
+            var pixels = new Color32[256];
+            pixels[0] = pixels[1] = pixels[17] = new Color32(200, 10, 10, 255);
+            BlockLook look = new BlockLooks().For(Blocks.Stick)[0];
+            MeshData model = new ItemModels(tile => pixels).Get(Blocks.Stick, look);
+            // Three pixels in an L: a front and back each, and eight edges around.
+            Assert.AreEqual((3 * 2 + 8) * 4, model.Vertices.Count);
+
+            var turned = new MeshData();
+            turned.Append(model, new Vector3(5f, 0f, 0f), 2f, 30f);
+            for (int i = 0; i < turned.Vertices.Count; i += 4)
+            {
+                Vector3 up = turned.Vertices[i + 1] - turned.Vertices[i], right = turned.Vertices[i + 3] - turned.Vertices[i];
+                Assert.AreEqual(1f, Vector3.Dot(Vector3.Cross(up.normalized, right.normalized), turned.Normals[i]), 1e-3f);
+                Assert.AreEqual(2f / 16f, up.magnitude, 1e-4f);
+                Assert.IsTrue(ChunkMesher.TileRect(look.Side).Contains((turned.Uvs[i] + turned.Uvs[i + 2]) / 2f));
+            }
+        }
+
+        [Test]
+        public void Cracks_GrowAndLieOnTheSurface()
+        {
+            Assert.Greater(Cracks.Count, 40);
+            var mesh = new MeshData();
+            Cracks.Add(mesh, null, Cracks.Count);
+            Assert.AreEqual(6 * Cracks.Count * 4, mesh.Vertices.Count);
+            var few = new MeshData();
+            Cracks.Add(few, null, 5);
+            for (int i = 0; i < 4 * 5; i++) Assert.AreEqual(mesh.Vertices[i], few.Vertices[i], "cracks only ever grow");
+
+            // Half a block: from above, the cracks lie on the cut.
+            var half = new CarvedBlock(Blocks.Stone, BlockLooks.Follow);
+            for (int y = 8; y < 16; y++)
+            for (int z = 0; z < 16; z++)
+            for (int x = 0; x < 16; x++)
+                half.Set(x, y, z, Blocks.Air);
+            mesh.Clear();
+            Cracks.Add(mesh, half, Cracks.Count);
+            for (int i = 0; i < mesh.Vertices.Count; i++)
+                Assert.LessOrEqual(mesh.Vertices[i].y, 0.504f);
+            Assert.AreEqual(0.503f, mesh.Vertices[0].y, 1e-4f);
         }
 
         [Test]
@@ -931,7 +1143,7 @@ namespace MinerBuilder.Tests
             bag.Set(0, new ItemStack(Blocks.IronOre, 2));
             bag.Set(1, new ItemStack(Blocks.CoalOre, 2));
             bag.Set(2, new ItemStack(Blocks.Stone, 2));
-            for (int i = 0; i < 3; i++) bag.MoveTo(i, furnace.Items, int.MaxValue);
+            for (int i = 0; i < 3; i++) bag.MoveTo(i, furnace.Items);
             Assert.AreEqual(2, furnace.Items[Machine.Input].Count);
             Assert.AreEqual(2, furnace.Items[Machine.Fuel].Count);
             Assert.AreEqual(2, bag[2].Count, "a furnace has no use for stone");

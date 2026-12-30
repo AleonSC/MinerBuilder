@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace MinerBuilder
 {
-    /// <summary>A block drawn as a small cube in the UI.</summary>
+    /// <summary>A block drawn as a small cube in the UI, or an item drawn as its picture.</summary>
     [RequireComponent(typeof(CanvasRenderer))]
     public sealed class BlockIcon : UnityEngine.UI.MaskableGraphic
     {
@@ -13,6 +13,7 @@ namespace MinerBuilder
         Rect top, side;
         // Set for things that aren't full cubes: their surface, in the space from 0 to 1, and the look it was made with.
         MeshData shape;
+        bool flat;
         BlockLook shapeLook;
         ushort shapeBlock;
 
@@ -24,6 +25,7 @@ namespace MinerBuilder
             top = topUv;
             side = sideUv;
             shape = null;
+            flat = false;
             SetAllDirty();
         }
 
@@ -31,6 +33,7 @@ namespace MinerBuilder
         {
             MeshData before = shape;
             Show(atlas.Texture, ChunkMesher.TileRect(look.Top), ChunkMesher.TileRect(look.Side));
+            flat = Blocks.Get(block).IsItem;
             if (!Blocks.Get(block).IsPipe) return;
             if (before != null && shapeLook == look && shapeBlock == block)
             {
@@ -56,6 +59,12 @@ namespace MinerBuilder
             Vector2 leftUp = middle + new Vector2(-w, h / 2f), leftDown = middle + new Vector2(-w, -h / 2f);
             Vector2 rightUp = middle + new Vector2(w, h / 2f), rightDown = middle + new Vector2(w, -h / 2f);
 
+            if (flat)
+            {
+                Vector2 x = new Vector2(h, 0f), y = new Vector2(0f, h);
+                AddFace(vh, side, 1f, middle - x - y, middle - x + y, middle + x + y, middle + x - y);
+                return;
+            }
             if (shape != null)
             {
                 AddShape(vh, leftDown, new Vector2(w, -h / 2f), new Vector2(0f, h), new Vector2(w, h / 2f));

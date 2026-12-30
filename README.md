@@ -8,32 +8,82 @@ Open the folder in Unity Hub, open `Assets/Scenes/Game.unity`, press Play.
 |---|---|
 | WASD, Shift, Space | Move, sprint, jump |
 | Hold left mouse | Mine |
-| Right mouse | Place, open a chest, machine or sorting pipe, or switch a pipe's end |
+| Right mouse | Place, open a crafting table, chest, machine or sorting pipe, or switch a pipe's end |
 | 1-9 or scroll | Pick a hotbar slot |
-| E | Make things |
+| E | Inventory and crafting |
+| Q | Throw one of what you hold |
 | C | Take out or put away the chisel |
 | R | Change the chisel's size |
 | F | Change how blocks look |
 | Esc | Pause, save and switch worlds |
 
+## Getting started
+
+1. Mine a few logs by hand. Blocks drop on the ground and fly to you when you get close.
+2. Press E. Turn logs into planks, and 4 planks into a crafting table.
+3. Place the table and right-click it. Make sticks, then a wooden pickaxe.
+4. Mine 3 stone for a stone pickaxe and 8 for a furnace. Smelt iron ore for iron tools.
+
+## Inventory and crafting
+
+You have 9 hotbar slots and 27 more behind E. Drops stay on the ground until someone picks them up, also after you quit.
+
+| In the inventory | Action |
+|---|---|
+| Left click | Pick up, put down or swap a pile |
+| Right click | Take half, or put down one. Hold it to leave one in every slot you pass |
+| Shift + left click | Send a pile to the other side |
+| Click outside | Throw what is on the pointer |
+
+Click a recipe on the right to lay it out, then click the result. Shift + click the result to make as many as you can. Faded recipes are missing something. Point at one to see what it needs.
+
+| Recipe | Needs | Crafting table |
+|---|---|---|
+| 4 planks | 1 log | No |
+| 4 sticks | 2 planks | No |
+| Crafting table | 4 planks | No |
+| Pickaxe or axe | 3 planks, stone or iron and 2 sticks | Yes |
+| Shovel | 1 plank, stone or iron and 2 sticks | Yes |
+| Chest | 8 planks | Yes |
+| Furnace | 8 stone | Yes |
+| 8 pipes | 2 stone | No |
+| 4 sorting pipes | 4 pipes and 1 iron | Yes |
+| Crusher | 4 iron and 1 stone | Yes |
+
+## Tools
+
+| Tool | Best for |
+|---|---|
+| Pickaxe | Stone, ores, machines, pipes |
+| Axe | Wood, leaves, chests |
+| Shovel | Dirt, grass, sand |
+
+| Material | Speed | Uses |
+|---|---|---|
+| Wood | 3x | 64 |
+| Stone | 5x | 128 |
+| Iron | 8x | 256 |
+
+Stone and coal ore drop nothing without a pickaxe. Iron ore needs a stone pickaxe or better. The bar under a tool shows how much is left of it.
+
 ## Voxels
 
 Every block is made of 16x16x16 voxels, one per texture pixel. With the chisel out, left mouse cuts voxels and right mouse adds voxels of the block in your hand. It works on cubes 1, 2, 4 or 8 voxels wide.
 
-Cut voxels go into your hotbar, and 4,096 of them make a whole block again. The yellow bar under a slot shows how close you are to the next one. You walk up anything half a block high or lower without jumping.
+Cut voxels go into your inventory, and 4,096 of them make a whole block again. The yellow bar under a slot shows how close you are to the next one. To chisel stone or ore you need the right pickaxe somewhere in your inventory. Chiselling doesn't wear it. You walk up anything half a block high or lower without jumping.
 
 ## Chests
 
-Press E to make a chest from 4 logs. Place it and right-click it to open it. It has 27 slots.
+Place a chest and right-click it to open it. It has 27 slots.
 
-- Click a pile to move it to the other side. Right-click to move one block. Drag to put a pile in a certain slot.
+- Shift + click a pile to move it to the other side.
 - Hold Shift to place a block against a chest, a machine, a sorting pipe or a pipe's end instead of using it.
-- Mining a chest takes everything in it along, so it only works if you have room for all of it.
+- Mining a chest spills everything in it on the ground.
 - Chests can't be chiselled.
 
 ## Pipes
 
-Press E to make 4 pipes from 1 stone. Pipes join up with every pipe and chest next to them.
+Pipes join up with every pipe and chest next to them.
 
 1. Lay pipes from one chest to another.
 2. Right-click the pipe's end at the first chest. It turns into a big coloured ring and starts taking items out.
@@ -41,11 +91,11 @@ Press E to make 4 pipes from 1 stone. Pipes join up with every pipe and chest ne
 - Each ring takes out two blocks a second, and items go to the nearest chest with room.
 - Nothing is taken out unless there is room for it somewhere on the line.
 - If a chest disappears while items are on their way to it, they look for another one or wait in the pipe.
-- Mining a pipe gives you what was in it. Pipes can't be chiselled.
+- Mining a pipe drops what was in it. Pipes can't be chiselled.
 
 ### Sorting pipes
 
-Press E to make 4 sorting pipes from 1 iron. Right-click the box in the middle of one to choose up to 9 kinds of items. Only those can go in. With an empty list it works like a normal pipe.
+Right-click the box in the middle of one to choose up to 9 kinds of items. Only those can go in. Click items in your inventory to add them. They stay where they are. With an empty list it works like a normal pipe.
 
 - **Sort into chests:** put a sorting pipe on the branch to each chest. Listed items go there first, even if another chest is nearer.
 - **Leftovers:** a chest on the line without a sorting pipe gets everything else. It also gets listed items when their own chest is full.
@@ -53,18 +103,18 @@ Press E to make 4 sorting pipes from 1 iron. Right-click the box in the middle o
 
 ## Machines
 
-| Machine | Costs | Turns |
-|---|---|---|
-| Furnace | 8 stone | Iron ore or crushed iron into iron, dirt into brick |
-| Crusher | 4 iron | Iron ore into 2 crushed iron, stone into sand |
+| Machine | Turns |
+|---|---|
+| Furnace | Iron ore or crushed iron into iron, dirt into brick |
+| Crusher | Iron ore into 2 crushed iron, stone into sand |
 
-Both burn logs or coal ore. A coal ore lasts four times as long as a log. Right-click a machine to open it.
+Both burn coal ore, logs, planks and sticks. Coal ore lasts the longest, four times as long as a log. Right-click a machine to open it.
 
 - Pipes bring a machine only what it can use and take only what it has made. Fuel goes to the fuel slot by itself.
 - Use separate pipe lines for what goes in and what comes out.
 - Crush iron ore first and then smelt it to get twice the iron.
 - Pipes stop at 16 blocks in a slot, so the next machine on the line gets some too.
-- Mining a machine gives you what was in it. Fuel that is already burning is lost.
+- Mining a machine drops what was in it. Fuel that is already burning is lost.
 
 ## Block looks
 
@@ -82,15 +132,18 @@ Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, s
 
 ## Layout
 
-- `Assets/Scripts/Core`: world data, terrain, meshing, collision, inventory. No scene objects, covered by `Assets/Tests`.
-- `Assets/Scripts/Game`: the components in the scene (world, player, mining and placing, HUD).
+- `Assets/Scripts/Core`: world data, terrain, meshing, collision, inventory, crafting, drops. No scene objects, covered by `Assets/Tests`.
+- `Assets/Scripts/Game`: the components in the scene (world, player, mining and placing, breaking effects, screens).
 - `Assets/Resources/Blocks`: one folder per built-in style, each with one 16x16 PNG per block texture.
+- `Assets/Resources/Items`: one 16x16 PNG per item that isn't a block.
 
 **Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG to every style folder with Read/Write enabled and compression off.
 
 **Add a block that holds items:** also pass `slots:` in its `Define` line. Opening, saving, mining and pipes then work like with a chest.
 
-**Add something to make by hand:** add a line to `Recipe.All`.
+**Add an item:** add an id and a `DefineItem` line (or `DefineTools` for a new tool material) in `Blocks.cs`, then add its PNG to `Items`. See-through pixels stay empty.
+
+**Add a recipe:** add a line to `Recipe.All`. It shows up in the recipe book by itself.
 
 **Add something a machine makes:** add a line to `Process.All`.
 

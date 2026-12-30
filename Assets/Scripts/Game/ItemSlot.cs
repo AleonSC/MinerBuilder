@@ -5,10 +5,10 @@ using UnityEngine.EventSystems;
 namespace MinerBuilder
 {
     /// <summary>
-    /// One inventory slot on screen: icon, count and a bar for loose voxels. It only reports what the
+    /// One inventory slot on screen: icon, count and a bar for loose voxels or wear. It only reports what the
     /// mouse does. Whoever listens decides what that means.
     /// </summary>
-    public sealed class ItemSlot : MonoBehaviour, IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler,
+    public sealed class ItemSlot : MonoBehaviour, IPointerDownHandler, IPointerEnterHandler, IPointerExitHandler,
         IBeginDragHandler, IDragHandler, IEndDragHandler, IDropHandler
     {
         UnityEngine.UI.Image frame;
@@ -16,7 +16,7 @@ namespace MinerBuilder
         UnityEngine.UI.Text count;
         RectTransform looseBar;
 
-        public event Action<ItemSlot, PointerEventData> Clicked, DragStarted, DragMoved, DragEnded, Dropped;
+        public event Action<ItemSlot, PointerEventData> Pressed, DragEnded, Dropped;
         public event Action<ItemSlot> Entered, Left;
 
         /// <summary>What the slot shows, for listeners. Null on a slot that only displays.</summary>
@@ -28,17 +28,23 @@ namespace MinerBuilder
             set => frame.color = value;
         }
 
-        public static ItemSlot Create(string label, Transform parent, Vector2 anchor, Vector2 position, float size)
+        /// <summary>Fades the icon, for things that can't be used right now.</summary>
+        public bool Dim
         {
-            UnityEngine.UI.Image frame = Ui.AddImage(label, parent, anchor, position, Vector2.one * size, Ui.Panel);
+            set => icon.color = new Color(1f, 1f, 1f, value ? 0.3f : 1f);
+        }
+
+        public static ItemSlot Create(string label, Transform parent, Vector2 anchor, Vector2 position, float size, bool framed = true)
+        {
+            UnityEngine.UI.Image frame = Ui.AddImage(label, parent, anchor, position, Vector2.one * size, framed ? Ui.Panel : Color.clear);
             var slot = frame.gameObject.AddComponent<ItemSlot>();
             slot.frame = frame;
 
-            RectTransform back = Ui.AddImage("Back", frame.transform, Ui.Center, Vector2.zero, Vector2.zero, Ui.Panel).rectTransform;
+            RectTransform back = Ui.AddImage("Back", frame.transform, Ui.Center, Vector2.zero, Vector2.zero, framed ? Ui.Panel : Color.clear).rectTransform;
             Ui.Stretch(back, 4f);
             slot.icon = Ui.Add<BlockIcon>("Icon", frame.transform, Ui.Center, Vector2.zero, Vector2.one * (size * 0.75f));
 
-            // How much of another whole block the loose voxels make.
+            // How much of another whole block the loose voxels make, or how much is left of a tool.
             slot.looseBar = Ui.AddImage("Loose", back, Ui.Bottom, Vector2.zero, Vector2.zero, Ui.Accent).rectTransform;
             Ui.Stretch(slot.looseBar, 0f);
             slot.looseBar.anchorMax = Vector2.zero;
@@ -67,17 +73,18 @@ namespace MinerBuilder
         public void Show(ItemStack stack, BlockAtlas atlas, BlockLook look)
         {
             icon.enabled = !stack.IsEmpty;
-            count.text = stack.Count == 0 ? "" : stack.Count.ToString();
+            count.text = stack.Count == 0 || Blocks.Get(stack.Id).MaxStack == 1 ? "" : stack.Count.ToString();
             looseBar.gameObject.SetActive(stack.Loose > 0);
             looseBar.anchorMax = new Vector2(stack.Loose / (float)CarvedBlock.Volume, 0f);
             if (!stack.IsEmpty) icon.Show(atlas, stack.Id, look);
         }
 
-        public void OnPointerClick(PointerEventData data) => Clicked?.Invoke(this, data);
+        public void OnPointerDown(PointerEventData data) => Pressed?.Invoke(this, data);
         public void OnPointerEnter(PointerEventData data) => Entered?.Invoke(this);
         public void OnPointerExit(PointerEventData data) => Left?.Invoke(this);
-        public void OnBeginDrag(PointerEventData data) => DragStarted?.Invoke(this, data);
-        public void OnDrag(PointerEventData data) => DragMoved?.Invoke(this, data);
+        // Unity only reports drops for things that can be dragged.
+        public void OnBeginDrag(PointerEventData data) { }
+        public void OnDrag(PointerEventData data) { }
         public void OnEndDrag(PointerEventData data) => DragEnded?.Invoke(this, data);
         public void OnDrop(PointerEventData data) => Dropped?.Invoke(this, data);
     }

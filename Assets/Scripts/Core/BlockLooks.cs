@@ -15,6 +15,7 @@ namespace MinerBuilder
     /// <summary>
     /// The looks each kind of block can have, and which one that kind uses right now.
     /// Every block starts with one look per style, in the same order; the player's own come after.
+    /// Items have a single look.
     /// </summary>
     public sealed class BlockLooks
     {
@@ -34,7 +35,7 @@ namespace MinerBuilder
 
         readonly List<BlockLook>[] looks = new List<BlockLook>[Blocks.Count];
         readonly int[] current = new int[Blocks.Count];
-        int usedTiles = Styles.Length * Blocks.Textures.Count;
+        int usedTiles = ItemTile(Blocks.ItemTextures.Count);
 
         /// <summary>Raised when a kind of block switches to another look.</summary>
         public event Action CurrentChanged;
@@ -45,6 +46,12 @@ namespace MinerBuilder
             {
                 BlockType block = Blocks.Get(id);
                 looks[id] = new List<BlockLook>();
+                if (block.IsItem)
+                {
+                    int tile = ItemTile(block.Side);
+                    looks[id].Add(new BlockLook { Name = "Item", Top = tile, Side = tile, Bottom = tile });
+                    continue;
+                }
                 for (int style = 0; style < Styles.Length; style++)
                 {
                     looks[id].Add(new BlockLook
@@ -59,6 +66,9 @@ namespace MinerBuilder
         }
 
         public static int StyleTile(int style, int texture) => style * Blocks.Textures.Count + texture;
+
+        /// <summary>Items come after all the styles.</summary>
+        public static int ItemTile(int texture) => Styles.Length * Blocks.Textures.Count + texture;
 
         /// <summary>The byte to store in the world for a look's place in the list.</summary>
         public static byte Fixed(int index) => (byte)(index + 1);
@@ -79,14 +89,15 @@ namespace MinerBuilder
         /// <summary>Switches every kind of block to one of the built-in styles.</summary>
         public void SetStyle(int style)
         {
-            for (int id = 0; id < current.Length; id++) current[id] = style;
+            for (ushort id = 0; id < current.Length; id++)
+                if (!Blocks.Get(id).IsItem) current[id] = style;
             CurrentChanged?.Invoke();
         }
 
         /// <summary>Adds a look with three tiles of its own. Returns its index, or -1 if there is no room.</summary>
         public int AddCustom(ushort block, string name)
         {
-            if (looks[block].Count >= MaxPerBlock || usedTiles + 3 > MaxTiles) return -1;
+            if (Blocks.Get(block).IsItem || looks[block].Count >= MaxPerBlock || usedTiles + 3 > MaxTiles) return -1;
             looks[block].Add(new BlockLook
             {
                 Name = name,

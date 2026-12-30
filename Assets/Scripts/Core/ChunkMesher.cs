@@ -19,6 +19,18 @@ namespace MinerBuilder
             Triangles.Clear();
         }
 
+        /// <summary>Adds a copy of a model that is one block big around its middle, turned by some degrees.</summary>
+        public void Append(MeshData model, Vector3 middle, float size, float turn = 0f)
+        {
+            int first = Vertices.Count;
+            float sin = Mathf.Sin(turn * Mathf.Deg2Rad), cos = Mathf.Cos(turn * Mathf.Deg2Rad);
+            Vector3 Turn(Vector3 v) => new Vector3(v.x * cos + v.z * sin, v.y, v.z * cos - v.x * sin);
+            foreach (Vector3 vertex in model.Vertices) Vertices.Add(middle + Turn(vertex) * size);
+            foreach (Vector3 normal in model.Normals) Normals.Add(Turn(normal));
+            Uvs.AddRange(model.Uvs);
+            foreach (int corner in model.Triangles) Triangles.Add(first + corner);
+        }
+
         public void CopyTo(Mesh mesh)
         {
             mesh.Clear();
@@ -108,6 +120,34 @@ namespace MinerBuilder
         public static void AddShape(MeshData mesh, CarvedBlock shape, BlockLook look) =>
             AddCarved(mesh, null, look, shape, Vector3.zero, 0);
 
+        /// <summary>Adds a picture as a thin plate, one pixel thick, facing the viewer in the space from 0 to 1.
+        /// See-through pixels are left out.</summary>
+        public static void AddPicture(MeshData mesh, Color32[] pixels, int tile)
+        {
+            const float pixel = 1f / CarvedBlock.Size;
+            bool IsFilled(int x, int y) => ((x | y) & ~CarvedBlock.Mask) == 0 && pixels[y * CarvedBlock.Size + x].a > 127;
+            for (int y = 0; y < CarvedBlock.Size; y++)
+            for (int x = 0; x < CarvedBlock.Size; x++)
+            {
+                if (!IsFilled(x, y)) continue;
+                var corner = new Vector3(x * pixel, y * pixel, 0.5f - pixel / 2f);
+                // Every side has the colour from the middle of the pixel.
+                Rect uv = UvRect(tile, (x + 0.25f) * pixel, (y + 0.25f) * pixel, pixel / 2f, pixel / 2f);
+                for (int d = 0; d < 6; d++)
+                    if (Directions[d].z != 0 || !IsFilled(x + Directions[d].x, y + Directions[d].y))
+                        AddFace(mesh, d, corner + Corners[d][0] * pixel, Vector2.one * pixel, uv);
+            }
+        }
+
+        /// <summary>Adds a small cube that shows a random part of a block's side.</summary>
+        public static void AddChip(MeshData mesh, Vector3 middle, float size, BlockLook look, int part)
+        {
+            const float piece = 0.25f;
+            Rect uv = UvRect(look.Side, part % 4 * piece, part / 4 % 4 * piece, piece, piece);
+            for (int d = 0; d < 6; d++)
+                AddFace(mesh, d, middle + (Corners[d][0] - Vector3.one * 0.5f) * size, Vector2.one * size, uv);
+        }
+
         /// <summary>Adds a cube with a block's look, given by its lowest corner.</summary>
         public static void AddCube(MeshData mesh, Vector3 corner, float size, BlockLook look)
         {
@@ -151,7 +191,7 @@ namespace MinerBuilder
                 width * size - inset * 2f, height * size - inset * 2f);
         }
 
-        static void AddFace(MeshData mesh, int direction, Vector3 bottomLeft, Vector2 size, Rect uv)
+        internal static void AddFace(MeshData mesh, int direction, Vector3 bottomLeft, Vector2 size, Rect uv)
         {
             int first = mesh.Vertices.Count;
             Vector3 up = (Corners[direction][1] - Corners[direction][0]) * size.y;

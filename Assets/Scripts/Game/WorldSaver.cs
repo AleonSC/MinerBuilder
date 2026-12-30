@@ -48,6 +48,7 @@ namespace MinerBuilder
                 WorldState state = worldView.State;
                 player.SaveTo(state);
                 interactor.SaveTo(state);
+                state.Drops = worldView.World.Drops.List();
                 worldView.Folder.SaveState(state);
 
                 foreach (Vector2Int coord in new List<Vector2Int>(worldView.World.Unsaved))

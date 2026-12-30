@@ -5,8 +5,8 @@ using System.IO;
 namespace MinerBuilder
 {
     /// <summary>
-    /// A pile of one item. Items are block ids for now. The amount is kept in voxels, so a pile can
-    /// hold part of a block and loose voxels add up to whole blocks again.
+    /// A pile of one kind of block or item. The amount is kept in voxels, so a pile can hold part of a
+    /// block and loose voxels add up to whole blocks again. A tool loses voxels as it wears out.
     /// </summary>
     public struct ItemStack
     {
@@ -24,6 +24,8 @@ namespace MinerBuilder
         /// <summary>Voxels left over after the whole blocks.</summary>
         public int Loose => Voxels % CarvedBlock.Volume;
         public bool IsEmpty => Voxels <= 0;
+        /// <summary>How many more blocks a tool can mine.</summary>
+        public int UsesLeft => (Voxels * Blocks.Get(Id).Uses + CarvedBlock.Volume - 1) / CarvedBlock.Volume;
 
         public void Write(BinaryWriter writer)
         {
@@ -43,9 +45,8 @@ namespace MinerBuilder
     /// <summary>A row of item slots. The player, every chest and every machine have one.</summary>
     public sealed class Inventory
     {
-        /// <summary>Most whole blocks in one pile.</summary>
+        /// <summary>Most whole blocks in one pile. See also <see cref="BlockType.MaxStack"/>.</summary>
         public const int MaxStack = 999;
-        const int MaxVoxels = MaxStack * CarvedBlock.Volume;
 
         readonly ItemStack[] slots;
         readonly Func<int, ushort, bool> accepts;
@@ -77,83 +78,92 @@ namespace MinerBuilder
         {
             var trial = (ItemStack[])slots.Clone();
             foreach (KeyValuePair<ushort, int> item in items)
-                if (Fill(trial, item.Key, item.Value) > 0) return false;
+                if (Fill(trial, item.Key, item.Value, 0, Size) > 0) return false;
             return true;
         }
 
-        /// <summary>Adds to matching piles first, then empty slots. Returns how many voxels didn't fit.</summary>
-        public int AddVoxels(ushort id, int voxels)
+        /// <summary>How many voxels of this kind still fit.</summary>
+        public int RoomFor(ushort id)
         {
-            int left = Fill(slots, id, voxels);
+            long room = 0;
+            for (int i = 0; i < slots.Length; i++)
+                if (Accepts(i, id)) room += RoomIn(slots[i], id);
+            return (int)Math.Min(room, int.MaxValue);
+        }
+
+        /// <summary>Whole blocks of this kind in all slots together.</summary>
+        public int CountOf(ushort id)
+        {
+            int count = 0;
+            foreach (ItemStack stack in slots)
+                if (!stack.IsEmpty && stack.Id == id) count += stack.Count;
+            return count;
+        }
+
+        /// <summary>Adds to matching piles first, then empty slots. Returns how many voxels didn't fit.</summary>
+        public int AddVoxels(ushort id, int voxels) => AddVoxels(id, voxels, 0, Size);
+
+        /// <summary>Adds only to the slots from <paramref name="first"/> up to but not including <paramref name="end"/>.</summary>
+        public int AddVoxels(ushort id, int voxels, int first, int end)
+        {
+            int left = Fill(slots, id, voxels, first, end);
             if (left != voxels) Changed?.Invoke();
             return left;
         }
 
-        /// <summary>Moves up to this many voxels from a slot to wherever they fit in another inventory.</summary>
-        public void MoveTo(int slot, Inventory other, int most)
+        /// <summary>Moves a pile to wherever it fits in another inventory.</summary>
+        public void MoveTo(int slot, Inventory other)
+        {
+            if (other != this) MoveTo(slot, other, 0, other.Size);
+        }
+
+        /// <summary>Moves a pile to wherever it fits between two slots, here or elsewhere.</summary>
+        public void MoveTo(int slot, Inventory other, int first, int end)
         {
             ItemStack stack = slots[slot];
-            int amount = Math.Min(stack.Voxels, most);
-            if (stack.IsEmpty || other == this) return;
-            int moved = amount - other.AddVoxels(stack.Id, amount);
+            if (stack.IsEmpty || (other == this && slot >= first && slot < end)) return;
+            int moved = stack.Voxels - other.AddVoxels(stack.Id, stack.Voxels, first, end);
             if (moved > 0) TakeVoxels(slot, moved);
         }
 
-        /// <summary>Joins a pile with another one of its kind. Different kinds, or an empty slot, swap places.
+        /// <summary>Moves up to this many voxels onto one slot, if it is empty or holds the same kind. Returns how many.</summary>
+        public int MovePart(int slot, Inventory other, int otherSlot, int voxels)
+        {
+            ItemStack from = slots[slot], to = other.slots[otherSlot];
+            if (from.IsEmpty || (other == this && slot == otherSlot) || !other.Accepts(otherSlot, from.Id)) return 0;
+            int moved = Math.Min(Math.Min(voxels, from.Voxels), RoomIn(to, from.Id));
+            if (moved <= 0) return 0;
+            other.slots[otherSlot] = new ItemStack { Id = from.Id, Voxels = to.Voxels + moved };
+            TakeVoxels(slot, moved);
+            if (other != this) other.Changed?.Invoke();
+            return moved;
+        }
+
+        /// <summary>Joins a pile with another one of its kind. Different kinds, tools, or an empty slot swap places.
         /// Does nothing if either slot doesn't accept what it would get.</summary>
         public void DropOnto(int slot, Inventory other, int otherSlot)
         {
             if (slots[slot].IsEmpty || (other == this && slot == otherSlot)) return;
             ItemStack from = slots[slot], to = other.slots[otherSlot];
             if (!other.Accepts(otherSlot, from.Id)) return;
-            if (!to.IsEmpty && to.Id == from.Id)
+            if (!to.IsEmpty && to.Id == from.Id && Blocks.Get(to.Id).MaxStack > 1)
             {
-                int moved = Math.Min(from.Voxels, MaxVoxels - to.Voxels);
-                from.Voxels -= moved;
-                to.Voxels += moved;
-            }
-            else
-            {
-                if (!to.IsEmpty && !Accepts(slot, to.Id)) return;
-                (from, to) = (to, from);
+                MovePart(slot, other, otherSlot, from.Voxels);
+                return;
             }
 
-            slots[slot] = from.IsEmpty ? default : from;
-            other.slots[otherSlot] = to;
+            if (!to.IsEmpty && !Accepts(slot, to.Id)) return;
+            slots[slot] = to;
+            other.slots[otherSlot] = from;
             Changed?.Invoke();
             if (other != this) other.Changed?.Invoke();
         }
 
-        /// <summary>True if everything in <paramref name="take"/> is here and the result would fit.</summary>
-        public bool CanExchange(IReadOnlyDictionary<ushort, int> take, ItemStack give) => TryExchange(take, give) != null;
-
-        /// <summary>Swaps some items for others. Does all of it or nothing.</summary>
-        public bool Exchange(IReadOnlyDictionary<ushort, int> take, ItemStack give)
+        /// <summary>Wears a tool down by one use. It is gone after the last one.</summary>
+        public void Wear(int slot)
         {
-            ItemStack[] result = TryExchange(take, give);
-            if (result == null) return false;
-            result.CopyTo(slots, 0);
-            Changed?.Invoke();
-            return true;
-        }
-
-        ItemStack[] TryExchange(IReadOnlyDictionary<ushort, int> take, ItemStack give)
-        {
-            var trial = (ItemStack[])slots.Clone();
-            foreach (KeyValuePair<ushort, int> item in take)
-            {
-                int left = item.Value;
-                for (int i = 0; i < trial.Length && left > 0; i++)
-                {
-                    if (trial[i].IsEmpty || trial[i].Id != item.Key) continue;
-                    int taken = Math.Min(left, trial[i].Voxels);
-                    trial[i].Voxels -= taken;
-                    left -= taken;
-                    if (trial[i].IsEmpty) trial[i] = default;
-                }
-                if (left > 0) return null;
-            }
-            return Fill(trial, give.Id, give.Voxels) == 0 ? trial : null;
+            int uses = Blocks.Get(slots[slot].Id).Uses;
+            if (uses > 0) TakeVoxels(slot, Math.Min(CarvedBlock.Volume / uses, slots[slot].Voxels));
         }
 
         /// <summary>Takes voxels from a slot, or nothing at all if it holds fewer.</summary>
@@ -166,21 +176,27 @@ namespace MinerBuilder
             return true;
         }
 
-        int Fill(ItemStack[] into, ushort id, int voxels)
+        static int RoomIn(ItemStack stack, ushort id)
         {
-            voxels = Fill(into, id, voxels, intoEmpty: false);
-            return Fill(into, id, voxels, intoEmpty: true);
+            int most = Blocks.Get(id).MaxStack;
+            if (stack.IsEmpty) return most * CarvedBlock.Volume;
+            return stack.Id == id && most > 1 ? most * CarvedBlock.Volume - stack.Voxels : 0;
         }
 
-        int Fill(ItemStack[] into, ushort id, int voxels, bool intoEmpty)
+        int Fill(ItemStack[] into, ushort id, int voxels, int first, int end)
         {
-            for (int i = 0; i < into.Length && voxels > 0; i++)
+            voxels = Fill(into, id, voxels, first, end, intoEmpty: false);
+            return Fill(into, id, voxels, first, end, intoEmpty: true);
+        }
+
+        int Fill(ItemStack[] into, ushort id, int voxels, int first, int end, bool intoEmpty)
+        {
+            for (int i = first; i < end && voxels > 0; i++)
             {
                 if (into[i].IsEmpty != intoEmpty || !Accepts(i, id)) continue;
-                if (!intoEmpty && into[i].Id != id) continue;
-                int moved = Math.Min(voxels, MaxVoxels - into[i].Voxels);
-                into[i].Id = id;
-                into[i].Voxels += moved;
+                int moved = Math.Min(voxels, RoomIn(into[i], id));
+                if (moved == 0) continue;
+                into[i] = new ItemStack { Id = id, Voxels = into[i].Voxels + moved };
                 voxels -= moved;
             }
             return voxels;
