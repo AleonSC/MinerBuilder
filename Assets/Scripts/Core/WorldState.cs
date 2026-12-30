@@ -9,7 +9,8 @@ namespace MinerBuilder
     /// </summary>
     public sealed class WorldState
     {
-        const byte Version = 1;
+        // Version 1 counted items in whole blocks instead of voxels.
+        const byte Version = 2;
 
         public int Seed;
         /// <summary>False until the player has been in the world.</summary>
@@ -37,7 +38,7 @@ namespace MinerBuilder
             foreach (ItemStack item in Items)
             {
                 writer.Write(item.IsEmpty ? "" : Blocks.Get(item.Id).Name);
-                writer.Write(item.Count);
+                writer.Write(item.Voxels);
             }
 
             writer.Write(PlacingLooks.Length);
@@ -51,7 +52,7 @@ namespace MinerBuilder
         public static WorldState Read(BinaryReader reader, BlockLooks looks)
         {
             byte version = reader.ReadByte();
-            if (version != Version) throw new InvalidDataException($"Unknown world version {version}.");
+            if (version < 1 || version > Version) throw new InvalidDataException($"Unknown world version {version}.");
 
             var state = new WorldState
             {
@@ -67,9 +68,9 @@ namespace MinerBuilder
             for (int i = 0; i < state.Items.Length; i++)
             {
                 string name = reader.ReadString();
-                int count = reader.ReadInt32();
+                int amount = reader.ReadInt32();
                 if (Blocks.TryFind(name, out ushort id) && id != Blocks.Air)
-                    state.Items[i] = new ItemStack { Id = id, Count = count };
+                    state.Items[i] = version == 1 ? new ItemStack(id, amount) : new ItemStack { Id = id, Voxels = amount };
             }
 
             int lookCount = ReadCount(reader);

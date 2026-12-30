@@ -37,8 +37,7 @@ namespace MinerBuilder
         int selected;
         int page;
         bool hasTarget;
-        Vector3Int target;
-        ushort targetBlock;
+        VoxelHit target;
 
         BlockLooks Looks => worldView.Looks;
         BlockLook Selected => Looks.For(block)[selected];
@@ -78,9 +77,8 @@ namespace MinerBuilder
             byte look = BlockLooks.Follow;
             if (hasTarget)
             {
-                targetBlock = worldView.World.GetBlock(target);
-                look = worldView.World.GetLook(target);
-                block = targetBlock;
+                look = target.Look;
+                block = target.Id;
             }
             else if (!interactor.Inventory[interactor.SelectedSlot].IsEmpty)
                 block = interactor.Inventory[interactor.SelectedSlot].Id;
@@ -101,7 +99,7 @@ namespace MinerBuilder
 
         void ApplyToTarget()
         {
-            worldView.World.SetBlock(target, block, BlockLooks.Fixed(selected));
+            worldView.World.SetLook(target.Block, block, BlockLooks.Fixed(selected));
             Say($"That block now looks {Selected.Name}.");
         }
 
@@ -267,7 +265,7 @@ namespace MinerBuilder
             lookName.text = Selected.Name;
             allLabel.text = $"All {kind}";
             lastLabel.text = Selected.Custom ? "Edit this look" : "Every kind of block";
-            thisButton.interactable = hasTarget && targetBlock == block;
+            thisButton.interactable = hasTarget && target.Id == block;
             pageLabel.text = $"{page + 1} of {(looks.Count - 1) / PageSize + 1}";
             preview.Show(worldView.Atlas, Selected);
 

@@ -10,12 +10,20 @@ Open the folder in Unity Hub, open `Assets/Scenes/Game.unity`, press Play.
 | Hold left mouse | Mine |
 | Right mouse | Place |
 | 1-9 or scroll | Pick a hotbar slot |
+| C | Take out or put away the chisel |
+| R | Change the chisel's size |
 | F | Change how blocks look |
 | Esc | Pause, save and switch worlds |
 
+## Voxels
+
+Every block is made of 16x16x16 voxels, one per texture pixel. With the chisel out, left mouse cuts voxels and right mouse adds voxels of the block in your hand. It works on cubes 1, 2, 4 or 8 voxels wide.
+
+Cut voxels go into your hotbar, and 4,096 of them make a whole block again. The yellow bar under a slot shows how close you are to the next one. You walk up anything half a block high or lower without jumping.
+
 ## Block looks
 
-Aim at a block and press F. Pick a look, then use it on just that block, every block of that kind, the ones you place next, or the whole world. **Draw my own from this** opens a pixel editor.
+Aim at a block and press F. Pick a look, then use it on just that block (or every voxel of that kind in it), every block of that kind, the ones you place next, or the whole world. **Draw my own from this** opens a pixel editor.
 
 Your looks are saved as PNGs in `Looks/<block name>` inside Unity's [persistent data folder](https://docs.unity3d.com/ScriptReference/Application-persistentDataPath.html). You can also put your own there: 48x16 (top, side, bottom from left to right) or 16x16 for every face. To delete a look, delete its file. Changes there show up the next time you press Play.
 
@@ -39,5 +47,4 @@ Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, s
 
 ## Where later features plug in
 
-- **Breaking blocks into small voxels:** `ChunkMesher`, `VoxelPhysics.Raycast` and `VoxelPhysics.Move` are the only code that assumes a block is a full cube.
 - **Chests, machines, pipes:** `Inventory` isn't tied to the player, and `VoxelWorld.BlockChanged` reports every edit.

@@ -62,6 +62,94 @@ namespace MinerBuilder
             return true;
         }
 
+        /// <summary>The voxels at a place, or null if it holds a plain block or air.</summary>
+        public CarvedBlock GetCarved(Vector3Int p) => p.y < 0 || p.y >= Chunk.Height ? null
+            : GetChunk(ChunkOf(p.x, p.z)).GetCarved(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask);
+
+        /// <summary>Changes the look of a block, or of every voxel of that kind if the block is carved.</summary>
+        public void SetLook(Vector3Int p, ushort id, byte look)
+        {
+            CarvedBlock carved = GetCarved(p);
+            if (carved == null)
+            {
+                if (GetBlock(p) == id) SetBlock(p, id, look);
+                return;
+            }
+            carved.SetLook(id, look);
+            StoreCarved(p, carved);
+        }
+
+        // Voxel positions count voxels, so block x starts at voxel x * 16. A cube of voxels has to
+        // stay inside one block, which it does when its corner is a multiple of its size.
+
+        public static Vector3Int BlockOfVoxel(Vector3Int voxel) =>
+            new Vector3Int(voxel.x >> CarvedBlock.Bits, voxel.y >> CarvedBlock.Bits, voxel.z >> CarvedBlock.Bits);
+
+        /// <summary>Adds up the voxels of each kind in a cube.</summary>
+        public void CountVoxels(Vector3Int corner, int size, Dictionary<ushort, int> counts)
+        {
+            Vector3Int block = BlockOfVoxel(corner);
+            CarvedBlock carved = GetCarved(block);
+            if (carved == null)
+            {
+                ushort id = GetBlock(block);
+                if (id != Blocks.Air) AddTo(counts, id, size * size * size);
+                return;
+            }
+
+            Vector3Int from = corner - block * CarvedBlock.Size;
+            for (int y = from.y; y < from.y + size; y++)
+            for (int z = from.z; z < from.z + size; z++)
+            for (int x = from.x; x < from.x + size; x++)
+                if (carved.IsSolid(x, y, z)) AddTo(counts, carved.GetBlock(x, y, z), 1);
+        }
+
+        /// <summary>Empties a cube of voxels.</summary>
+        public void RemoveVoxels(Vector3Int corner, int size)
+        {
+            Vector3Int block = BlockOfVoxel(corner);
+            if (block.y < 0 || block.y >= Chunk.Height) return;
+            CarvedBlock carved = Carve(block);
+            Vector3Int from = corner - block * CarvedBlock.Size;
+            for (int y = from.y; y < from.y + size; y++)
+            for (int z = from.z; z < from.z + size; z++)
+            for (int x = from.x; x < from.x + size; x++)
+                carved.Set(x, y, z, Blocks.Air);
+            StoreCarved(block, carved);
+        }
+
+        /// <summary>Fills the empty voxels in a cube, using up to <paramref name="most"/>. Returns how many it used.</summary>
+        public int AddVoxels(Vector3Int corner, int size, ushort id, byte look, int most)
+        {
+            Vector3Int block = BlockOfVoxel(corner);
+            if (block.y < 0 || block.y >= Chunk.Height) return 0;
+            CarvedBlock carved = Carve(block);
+            Vector3Int from = corner - block * CarvedBlock.Size;
+            int used = 0;
+            for (int y = from.y; y < from.y + size; y++)
+            for (int z = from.z; z < from.z + size; z++)
+            for (int x = from.x; x < from.x + size; x++)
+                if (used < most && !carved.IsSolid(x, y, z) && carved.Set(x, y, z, id, look)) used++;
+            if (used > 0) StoreCarved(block, carved);
+            return used;
+        }
+
+        CarvedBlock Carve(Vector3Int p) => GetCarved(p) ?? new CarvedBlock(GetBlock(p), GetLook(p));
+
+        void StoreCarved(Vector3Int p, CarvedBlock carved)
+        {
+            Vector2Int coord = ChunkOf(p.x, p.z);
+            GetChunk(coord).SetCarved(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask, carved);
+            unsaved.Add(coord);
+            BlockChanged?.Invoke(p);
+        }
+
+        static void AddTo(Dictionary<ushort, int> counts, ushort id, int amount)
+        {
+            counts.TryGetValue(id, out int before);
+            counts[id] = before + amount;
+        }
+
         public void MarkSaved(Vector2Int coord) => unsaved.Remove(coord);
 
         public byte GetLook(Vector3Int p) => p.y < 0 || p.y >= Chunk.Height ? BlockLooks.Follow

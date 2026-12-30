@@ -15,9 +15,12 @@ namespace MinerBuilder
         [SerializeField] float sprintSpeed = 7f;
         [SerializeField] float jumpSpeed = 8.5f;
         [SerializeField] float gravity = 28f;
+        [SerializeField, Tooltip("Walks up anything this high without a jump.")] float stepHeight = 0.55f;
         [SerializeField] float mouseSensitivity = 0.1f;
 
         float yaw, pitch, fallSpeed;
+        Vector3 headRest;
+        float headDrop;
         int controlFrame;
         bool grounded;
 
@@ -32,6 +35,7 @@ namespace MinerBuilder
 
         void Start()
         {
+            headRest = head.localPosition;
             WorldState state = worldView.State;
             if (state.HasPlayer)
             {
@@ -127,12 +131,17 @@ namespace MinerBuilder
 
             Vector3 wanted = velocity * dt;
             Vector3 motion = wanted;
-            Bounds moved = VoxelPhysics.Move(worldView.World, Body, ref motion);
+            Bounds moved = VoxelPhysics.MoveWithSteps(worldView.World, Body, ref motion, grounded ? stepHeight : 0f);
             transform.position = moved.center - Vector3.up * (Size.y / 2f);
 
             bool blocked = motion.y != wanted.y;
             grounded = blocked && wanted.y < 0f;
             if (blocked) fallSpeed = 0f;
+
+            // The body goes up a step at once, so let the camera catch up smoothly.
+            if (motion.y > 0f && wanted.y < 0f) headDrop += motion.y;
+            headDrop = Mathf.MoveTowards(headDrop, 0f, Mathf.Max(headDrop * 12f, 0.5f) * dt);
+            head.localPosition = headRest + Vector3.down * headDrop;
         }
 
         static float Axis(bool positive, bool negative) => (positive ? 1f : 0f) - (negative ? 1f : 0f);

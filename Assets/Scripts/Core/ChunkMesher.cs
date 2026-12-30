@@ -26,7 +26,8 @@ namespace MinerBuilder
         /// <summary>The atlas is a square grid with this many tiles per side.</summary>
         public const int AtlasTiles = 32;
 
-        static readonly Vector3Int[] Directions =
+        /// <summary>Up, down, right, left, forward, back. Opposites differ only in the last bit.</summary>
+        internal static readonly Vector3Int[] Directions =
         {
             Vector3Int.up, Vector3Int.down,
             new Vector3Int(1, 0, 0), new Vector3Int(-1, 0, 0),
@@ -44,6 +45,8 @@ namespace MinerBuilder
             new[] { new Vector3(0, 0, 0), new Vector3(0, 1, 0), new Vector3(1, 1, 0), new Vector3(1, 0, 0) },
         };
 
+        internal static Vector3 FaceCorner(int direction, int corner) => Corners[direction][corner];
+
         /// <summary>Fills <paramref name="mesh"/> with geometry local to the chunk's corner.</summary>
         public static void Build(VoxelWorld world, BlockLooks looks, Vector2Int coord, MeshData mesh)
         {
@@ -58,42 +61,80 @@ namespace MinerBuilder
             {
                 ushort id = chunk[x, y, z];
                 if (!Blocks.Get(id).Solid) continue;
-                BlockLook look = looks.Resolve(id, chunk.GetLook(x, y, z));
 
+                int hidden = 0;
                 for (int d = 0; d < 6; d++)
                 {
                     Vector3Int dir = Directions[d];
                     int nx = x + dir.x, ny = y + dir.y, nz = z + dir.z;
                     bool inside = ((nx | nz) & ~Chunk.Mask) == 0 && ny >= 0 && ny < Chunk.Height;
                     ushort neighbour = inside ? chunk[nx, ny, nz] : world.GetBlock(originX + nx, ny, originZ + nz);
-                    if (Blocks.Get(neighbour).Solid) continue;
-
-                    int tile = d == 0 ? look.Top : d == 1 ? look.Bottom : look.Side;
-                    AddFace(mesh, new Vector3(x, y, z), d, tile);
+                    bool covered = neighbour == Blocks.Carved
+                        ? world.GetCarved(new Vector3Int(originX + nx, ny, originZ + nz)).CoversSide(d ^ 1)
+                        : Blocks.Get(neighbour).Solid;
+                    if (covered) hidden |= 1 << d;
                 }
+
+                var offset = new Vector3(x, y, z);
+                if (id == Blocks.Carved)
+                {
+                    AddCarved(mesh, looks, chunk.GetCarved(x, y, z), offset, hidden);
+                    continue;
+                }
+
+                BlockLook look = looks.Resolve(id, chunk.GetLook(x, y, z));
+                for (int d = 0; d < 6; d++)
+                    if ((hidden & (1 << d)) == 0)
+                        AddFace(mesh, d, offset + Corners[d][0], Vector2.one, UvRect(Tile(look, d), 0f, 0f, 1f, 1f));
             }
         }
+
+        static void AddCarved(MeshData mesh, BlockLooks looks, CarvedBlock carved, Vector3 offset, int hidden)
+        {
+            const float voxel = 1f / CarvedBlock.Size;
+            foreach (CarvedBlock.Quad quad in carved.Quads)
+            {
+                int d = quad.Direction;
+                if (quad.Outer && (hidden & (1 << d)) != 0) continue;
+
+                Vector3 normal = Directions[d];
+                Vector3 corner = Corners[d][0];
+                Vector3 up = Corners[d][1] - corner, right = Corners[d][3] - corner;
+                // The corner sits on the outside of the block. Push it in to this quad's layer.
+                int depth = d % 2 == 0 ? CarvedBlock.Mask - quad.Layer : quad.Layer;
+                Vector3 position = offset + corner + (right * quad.U + up * quad.V - normal * depth) * voxel;
+                Rect uv = UvRect(Tile(looks.Resolve(quad.Id, quad.Look), d),
+                    quad.U * voxel, quad.V * voxel, quad.Width * voxel, quad.Height * voxel);
+                AddFace(mesh, d, position, new Vector2(quad.Width, quad.Height) * voxel, uv);
+            }
+        }
+
+        static int Tile(BlockLook look, int direction) => direction == 0 ? look.Top : direction == 1 ? look.Bottom : look.Side;
 
         /// <summary>Where a tile sits in the atlas, in UV space.</summary>
-        public static Rect TileRect(int tile)
+        public static Rect TileRect(int tile) => UvRect(tile, 0f, 0f, 1f, 1f);
+
+        /// <summary>Part of a tile, with the part given from 0 to 1.</summary>
+        static Rect UvRect(int tile, float x, float y, float width, float height)
         {
             const float size = 1f / AtlasTiles;
-            // Pull in from the tile's edge a hair, or rounding picks up pixels from the tile next door.
+            // Pull in from the edge a hair, or rounding picks up the pixels next door.
             const float inset = size * 0.004f;
-            return new Rect(tile % AtlasTiles * size + inset, tile / AtlasTiles * size + inset, size - inset * 2f, size - inset * 2f);
+            return new Rect((tile % AtlasTiles + x) * size + inset, (tile / AtlasTiles + y) * size + inset,
+                width * size - inset * 2f, height * size - inset * 2f);
         }
 
-        static void AddFace(MeshData mesh, Vector3 offset, int direction, int tile)
+        static void AddFace(MeshData mesh, int direction, Vector3 bottomLeft, Vector2 size, Rect uv)
         {
             int first = mesh.Vertices.Count;
-            Vector3 normal = Directions[direction];
-            foreach (Vector3 corner in Corners[direction])
-            {
-                mesh.Vertices.Add(offset + corner);
-                mesh.Normals.Add(normal);
-            }
+            Vector3 up = (Corners[direction][1] - Corners[direction][0]) * size.y;
+            Vector3 right = (Corners[direction][3] - Corners[direction][0]) * size.x;
+            mesh.Vertices.Add(bottomLeft);
+            mesh.Vertices.Add(bottomLeft + up);
+            mesh.Vertices.Add(bottomLeft + up + right);
+            mesh.Vertices.Add(bottomLeft + right);
+            for (int i = 0; i < 4; i++) mesh.Normals.Add(Directions[direction]);
 
-            Rect uv = TileRect(tile);
             mesh.Uvs.Add(new Vector2(uv.xMin, uv.yMin));
             mesh.Uvs.Add(new Vector2(uv.xMin, uv.yMax));
             mesh.Uvs.Add(new Vector2(uv.xMax, uv.yMax));

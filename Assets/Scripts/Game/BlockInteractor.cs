@@ -1,13 +1,16 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 
 namespace MinerBuilder
 {
-    /// <summary>Mines and places blocks where the player is looking, using the hotbar.</summary>
+    /// <summary>Mines and places blocks, or chisels voxels, where the player is looking.</summary>
     public sealed class BlockInteractor : MonoBehaviour
     {
         public const int HotbarSize = 9;
-        const float PlaceInterval = 0.2f;
+        const float RepeatInterval = 0.2f;
+        static readonly int[] ChiselSizes = { 1, 2, 4, 8 };
 
         [SerializeField] WorldView worldView;
         [SerializeField] PlayerController player;
@@ -16,12 +19,17 @@ namespace MinerBuilder
         [SerializeField] float reach = 5f;
 
         readonly byte[] placingLooks = new byte[Blocks.Count];
-        GameObject outline;
+        readonly Transform[] outlineBars = new Transform[12];
+        readonly Dictionary<ushort, int> counts = new Dictionary<ushort, int>();
+        readonly Dictionary<ushort, int> drops = new Dictionary<ushort, int>();
+        Transform outline;
+        float outlineSize;
+        int chiselIndex = 2;
         VoxelHit hit;
         bool aiming;
         Vector3Int target;
         float minedSeconds;
-        float nextPlaceTime;
+        float nextUseTime;
 
         /// <summary>Raised when the look for placed blocks changes.</summary>
         public event System.Action PlacingLookChanged;
@@ -32,6 +40,10 @@ namespace MinerBuilder
         public float MiningProgress { get; private set; }
         /// <summary>True while mining is refused because the drop has nowhere to go.</summary>
         public bool InventoryFull { get; private set; }
+        /// <summary>True while the mouse cuts and adds voxels instead of whole blocks.</summary>
+        public bool Chiselling { get; private set; }
+        /// <summary>Width in voxels of the cube the chisel cuts.</summary>
+        public int ChiselSize => ChiselSizes[chiselIndex];
 
         void Start()
         {
@@ -56,22 +68,36 @@ namespace MinerBuilder
         {
             Mouse mouse = Mouse.current;
             Keyboard keyboard = Keyboard.current;
+            bool active = player.HasControl && mouse != null && keyboard != null;
             hit = default;
-            aiming = player.HasControl && mouse != null && keyboard != null
-                && VoxelPhysics.Raycast(worldView.World, head.position, head.forward, reach, out hit);
+            aiming = active && VoxelPhysics.Raycast(worldView.World, head.position, head.forward, reach, out hit);
 
-            outline.SetActive(aiming);
-            if (aiming) outline.transform.position = hit.Block;
-            if (player.HasControl && mouse != null && keyboard != null) SelectSlot(mouse, keyboard);
+            if (active)
+            {
+                SelectSlot(mouse, keyboard);
+                if (keyboard.cKey.wasPressedThisFrame) Chiselling = !Chiselling;
+                if (Chiselling && keyboard.rKey.wasPressedThisFrame) chiselIndex = (chiselIndex + 1) % ChiselSizes.Length;
+            }
 
-            Mine(aiming && mouse.leftButton.isPressed);
-            if (aiming) Place(mouse);
+            outline.gameObject.SetActive(aiming);
+            if (aiming) ShowOutline();
+
+            if (!aiming || !mouse.leftButton.isPressed) InventoryFull = false;
+            Mine(aiming && !Chiselling && mouse.leftButton.isPressed);
+            if (!aiming) return;
+            if (!Chiselling)
+            {
+                if (Used(mouse.rightButton)) Place();
+                return;
+            }
+            if (Used(mouse.leftButton)) Cut();
+            else if (Used(mouse.rightButton)) AddVoxels();
         }
 
-        /// <summary>The block under the crosshair, if there is one in reach.</summary>
-        public bool TryGetTarget(out Vector3Int block)
+        /// <summary>What is under the crosshair, if anything is in reach.</summary>
+        public bool TryGetTarget(out VoxelHit target)
         {
-            block = hit.Block;
+            target = hit;
             return aiming;
         }
 
@@ -94,21 +120,24 @@ namespace MinerBuilder
             else if (scroll < 0f) SelectedSlot = (SelectedSlot + 1) % HotbarSize;
         }
 
+        /// <summary>True when a button is pressed, then again at intervals while it is held.</summary>
+        bool Used(ButtonControl button)
+        {
+            if (!button.wasPressedThisFrame && (!button.isPressed || Time.time < nextUseTime)) return false;
+            nextUseTime = Time.time + RepeatInterval;
+            return true;
+        }
+
         void Mine(bool mining)
         {
             if (!mining || hit.Block != target) minedSeconds = 0f;
             target = hit.Block;
             MiningProgress = 0f;
-            InventoryFull = false;
             if (!mining) return;
 
-            BlockType block = Blocks.Get(worldView.World.GetBlock(hit.Block));
-            if (!block.Mineable) return;
-            if (!Inventory.HasRoomFor(block.Drop))
-            {
-                InventoryFull = true;
-                return;
-            }
+            BlockType block = Blocks.Get(hit.Id);
+            Vector3Int corner = hit.Block * CarvedBlock.Size;
+            if (!CanCollect(corner, CarvedBlock.Size)) return;
 
             minedSeconds += Time.deltaTime;
             if (minedSeconds < block.Hardness)
@@ -119,46 +148,102 @@ namespace MinerBuilder
 
             minedSeconds = 0f;
             worldView.World.SetBlock(hit.Block, Blocks.Air);
-            Inventory.Add(block.Drop, 1);
+            Collect();
         }
 
-        void Place(Mouse mouse)
+        void Place()
         {
-            bool pressed = mouse.rightButton.wasPressedThisFrame;
-            if (!pressed && (!mouse.rightButton.isPressed || Time.time < nextPlaceTime)) return;
-
             ItemStack held = Inventory[SelectedSlot];
             Vector3Int spot = hit.Block + hit.Normal;
-            if (held.IsEmpty || worldView.World.GetBlock(spot) != Blocks.Air) return;
-            if (VoxelPhysics.Overlaps(player.Body, spot)) return;
-            if (!worldView.World.SetBlock(spot, held.Id, placingLooks[held.Id])) return;
-
-            Inventory.TakeOne(SelectedSlot);
-            nextPlaceTime = Time.time + PlaceInterval;
+            if (held.Count == 0 || worldView.World.GetBlock(spot) != Blocks.Air) return;
+            if (VoxelPhysics.Overlaps(player.Body, spot, 1f)) return;
+            if (worldView.World.SetBlock(spot, held.Id, placingLooks[held.Id])) Inventory.TakeVoxels(SelectedSlot, CarvedBlock.Volume);
         }
 
-        /// <summary>Twelve thin bars along the edges of a block.</summary>
-        GameObject CreateOutline()
+        void Cut()
         {
-            const float thickness = 0.02f;
-            var root = new GameObject("Block Outline");
-            for (int axis = 0; axis < 3; axis++)
-            for (int corner = 0; corner < 4; corner++)
-            {
-                Vector3 center = default, size = Vector3.one * thickness;
-                center[axis] = 0.5f;
-                center[(axis + 1) % 3] = corner & 1;
-                center[(axis + 2) % 3] = corner >> 1;
-                size[axis] = 1f + thickness;
+            Vector3Int corner = ChiselCorner(hit.Voxel);
+            if (!CanCollect(corner, ChiselSize)) return;
+            worldView.World.RemoveVoxels(corner, ChiselSize);
+            Collect();
+        }
 
+        void AddVoxels()
+        {
+            ItemStack held = Inventory[SelectedSlot];
+            Vector3Int corner = ChiselCorner(hit.Voxel + hit.Normal);
+            if (held.IsEmpty || VoxelPhysics.Overlaps(player.Body, ToWorld(corner), ToWorld(ChiselSize))) return;
+            int used = worldView.World.AddVoxels(corner, ChiselSize, held.Id, placingLooks[held.Id], held.Voxels);
+            if (used > 0) Inventory.TakeVoxels(SelectedSlot, used);
+        }
+
+        /// <summary>Works out what a cube of voxels drops, and whether it can be mined and carried.</summary>
+        bool CanCollect(Vector3Int corner, int size)
+        {
+            counts.Clear();
+            drops.Clear();
+            InventoryFull = false;
+            worldView.World.CountVoxels(corner, size, counts);
+            foreach (KeyValuePair<ushort, int> count in counts)
+            {
+                BlockType block = Blocks.Get(count.Key);
+                if (!block.Mineable) return false;
+                drops.TryGetValue(block.Drop, out int before);
+                drops[block.Drop] = before + count.Value;
+            }
+            InventoryFull = !Inventory.HasRoomFor(drops);
+            return !InventoryFull;
+        }
+
+        void Collect()
+        {
+            foreach (KeyValuePair<ushort, int> drop in drops) Inventory.AddVoxels(drop.Key, drop.Value);
+        }
+
+        /// <summary>Lines the chisel up with a grid of its own size, so cuts are even and stay in one block.</summary>
+        Vector3Int ChiselCorner(Vector3Int voxel)
+        {
+            int mask = ~(ChiselSize - 1);
+            return new Vector3Int(voxel.x & mask, voxel.y & mask, voxel.z & mask);
+        }
+
+        static Vector3 ToWorld(Vector3Int voxel) => (Vector3)voxel / CarvedBlock.Size;
+        static float ToWorld(int voxels) => voxels / (float)CarvedBlock.Size;
+
+        void ShowOutline()
+        {
+            float size = Chiselling ? ToWorld(ChiselSize) : 1f;
+            outline.position = Chiselling ? ToWorld(ChiselCorner(hit.Voxel)) : hit.Block;
+            if (size == outlineSize) return;
+            outlineSize = size;
+
+            float thickness = Chiselling ? 0.006f : 0.02f;
+            for (int i = 0; i < outlineBars.Length; i++)
+            {
+                int axis = i / 4, corner = i % 4;
+                Vector3 center = default, scale = Vector3.one * thickness;
+                center[axis] = size / 2f;
+                center[(axis + 1) % 3] = (corner & 1) * size;
+                center[(axis + 2) % 3] = (corner >> 1) * size;
+                scale[axis] = size + thickness;
+                outlineBars[i].localPosition = center;
+                outlineBars[i].localScale = scale;
+            }
+        }
+
+        /// <summary>Twelve thin bars, laid along the edges of a cube by <see cref="ShowOutline"/>.</summary>
+        Transform CreateOutline()
+        {
+            Transform root = new GameObject("Block Outline").transform;
+            for (int i = 0; i < outlineBars.Length; i++)
+            {
                 GameObject bar = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 Destroy(bar.GetComponent<BoxCollider>());
-                bar.transform.SetParent(root.transform, false);
-                bar.transform.localPosition = center;
-                bar.transform.localScale = size;
+                bar.transform.SetParent(root, false);
                 var barRenderer = bar.GetComponent<MeshRenderer>();
                 barRenderer.sharedMaterial = outlineMaterial;
                 barRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                outlineBars[i] = bar.transform;
             }
             return root;
         }

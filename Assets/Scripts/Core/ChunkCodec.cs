@@ -6,11 +6,12 @@ namespace MinerBuilder
 {
     /// <summary>
     /// Reads and writes one chunk. A chunk starts with a list of the block and look names it uses,
-    /// then stores each block as a position in that list, compressed.
+    /// then stores each block as a position in that list, then the carved blocks. All compressed.
     /// </summary>
     public static class ChunkCodec
     {
-        const byte Version = 1;
+        // Version 1 had no carved blocks.
+        const byte Version = 2;
         const int BlockCount = Chunk.Size * Chunk.Size * Chunk.Height;
 
         public static void Write(Stream stream, Chunk chunk, BlockLooks looks)
@@ -18,6 +19,7 @@ namespace MinerBuilder
             var palette = new Dictionary<int, ushort>();
             var names = new List<(ushort Block, byte Look)>();
             var cells = new ushort[BlockCount];
+            var carved = new List<(int Cell, CarvedBlock Block)>();
 
             int cell = 0;
             for (int y = 0; y < Chunk.Height; y++)
@@ -33,6 +35,7 @@ namespace MinerBuilder
                     palette.Add(key, index);
                     names.Add((block, look));
                 }
+                if (block == Blocks.Carved) carved.Add((cell, chunk.GetCarved(x, y, z)));
                 cells[cell++] = index;
             }
 
@@ -47,6 +50,13 @@ namespace MinerBuilder
                     writer.Write(looks.NameOf(block, look));
                 }
                 foreach (ushort index in cells) writer.Write(index);
+
+                writer.Write(carved.Count);
+                foreach ((int position, CarvedBlock block) in carved)
+                {
+                    writer.Write(position);
+                    block.Write(writer, looks);
+                }
             }
         }
 
@@ -54,7 +64,7 @@ namespace MinerBuilder
         public static void Read(Stream stream, Chunk chunk, BlockLooks looks)
         {
             int version = stream.ReadByte();
-            if (version != Version) throw new InvalidDataException($"Unknown chunk version {version}.");
+            if (version < 1 || version > Version) throw new InvalidDataException($"Unknown chunk version {version}.");
 
             using (var packed = new DeflateStream(stream, CompressionMode.Decompress, leaveOpen: true))
             using (var reader = new BinaryReader(packed))
@@ -75,14 +85,27 @@ namespace MinerBuilder
                     if (cells[i] >= palette.Length) throw new InvalidDataException("The chunk file is damaged.");
                 }
 
+                var carved = new Dictionary<int, CarvedBlock>();
+                int carvedCount = version == 1 ? 0 : reader.ReadInt32();
+                for (int i = 0; i < carvedCount; i++)
+                {
+                    int position = reader.ReadInt32();
+                    carved[position] = CarvedBlock.Read(reader, looks);
+                }
+
                 int cell = 0;
                 for (int y = 0; y < Chunk.Height; y++)
                 for (int z = 0; z < Chunk.Size; z++)
                 for (int x = 0; x < Chunk.Size; x++)
                 {
-                    (ushort block, byte look) = palette[cells[cell++]];
-                    chunk[x, y, z] = block;
-                    chunk.SetLook(x, y, z, look);
+                    if (carved.TryGetValue(cell, out CarvedBlock voxels)) chunk.SetCarved(x, y, z, voxels);
+                    else
+                    {
+                        (ushort block, byte look) = palette[cells[cell]];
+                        chunk[x, y, z] = block;
+                        chunk.SetLook(x, y, z, look);
+                    }
+                    cell++;
                 }
             }
         }

@@ -34,8 +34,11 @@ namespace MinerBuilder
         public const ushort CoalOre = 7;
         public const ushort IronOre = 8;
         public const ushort Bedrock = 9;
+        /// <summary>Marks a place that holds a <see cref="CarvedBlock"/>. Never an item.</summary>
+        public const ushort Carved = ushort.MaxValue;
 
         static readonly List<BlockType> types = new List<BlockType>();
+        static readonly BlockType carved = new BlockType { Id = Carved, Name = "Carved", Hardness = -1f };
         static readonly List<string> textures = new List<string>();
 
         /// <summary>Texture names. Every style has one PNG for each.</summary>
@@ -56,7 +59,7 @@ namespace MinerBuilder
             Define(Bedrock, "Bedrock", -1f, "bedrock");
         }
 
-        public static BlockType Get(ushort id) => types[id];
+        public static BlockType Get(ushort id) => id == Carved ? carved : types[id];
 
         /// <summary>Finds a block by name. Saves use names, so renaming a block turns saved ones into air.</summary>
         public static bool TryFind(string name, out ushort id)

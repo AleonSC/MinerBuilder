@@ -15,7 +15,8 @@ namespace MinerBuilder
         readonly UnityEngine.UI.Image[] frames = new UnityEngine.UI.Image[BlockInteractor.HotbarSize];
         readonly BlockIcon[] icons = new BlockIcon[BlockInteractor.HotbarSize];
         readonly UnityEngine.UI.Text[] counts = new UnityEngine.UI.Text[BlockInteractor.HotbarSize];
-        UnityEngine.UI.Text itemName;
+        readonly RectTransform[] looseBars = new RectTransform[BlockInteractor.HotbarSize];
+        UnityEngine.UI.Text itemName, chisel;
         UnityEngine.UI.Text problem;
         RectTransform miningBar;
         RectTransform miningFill;
@@ -43,7 +44,11 @@ namespace MinerBuilder
 
             ItemStack held = interactor.Inventory[interactor.SelectedSlot];
             itemName.text = interactor.InventoryFull ? "Inventory full"
-                : held.IsEmpty ? "" : Blocks.Get(held.Id).Name;
+                : held.IsEmpty ? ""
+                : interactor.Chiselling ? $"{Blocks.Get(held.Id).Name}, {held.Voxels:N0} voxels"
+                : Blocks.Get(held.Id).Name;
+            chisel.enabled = interactor.Chiselling;
+            if (interactor.Chiselling) chisel.text = $"Chisel, {interactor.ChiselSize} wide   R to change size   C to put away";
 
             miningBar.gameObject.SetActive(interactor.MiningProgress > 0f);
             miningFill.anchorMax = new Vector2(interactor.MiningProgress, 1f);
@@ -56,7 +61,9 @@ namespace MinerBuilder
             {
                 ItemStack stack = interactor.Inventory[i];
                 icons[i].enabled = !stack.IsEmpty;
-                counts[i].text = stack.IsEmpty ? "" : stack.Count.ToString();
+                counts[i].text = stack.Count == 0 ? "" : stack.Count.ToString();
+                looseBars[i].gameObject.SetActive(stack.Loose > 0);
+                looseBars[i].anchorMax = new Vector2(stack.Loose / (float)CarvedBlock.Volume, 0f);
                 if (!stack.IsEmpty) icons[i].Show(worldView.Atlas, worldView.Looks.Resolve(stack.Id, interactor.GetPlacingLook(stack.Id)));
             }
         }
@@ -77,14 +84,21 @@ namespace MinerBuilder
             {
                 float x = (i - (frames.Length - 1) / 2f) * step;
                 frames[i] = Ui.AddImage($"Slot {i + 1}", transform, Ui.Bottom, new Vector2(x, 60f), Vector2.one * SlotSize, Ui.Panel);
-                Ui.Stretch(Ui.AddImage("Back", frames[i].transform, Ui.Center, Vector2.zero, Vector2.zero, Ui.Panel).rectTransform, 4f);
+                RectTransform back = Ui.AddImage("Back", frames[i].transform, Ui.Center, Vector2.zero, Vector2.zero, Ui.Panel).rectTransform;
+                Ui.Stretch(back, 4f);
 
                 icons[i] = Ui.Add<BlockIcon>("Icon", frames[i].transform, Ui.Center, Vector2.zero, Vector2.one * 54f);
+                // How much of another whole block the loose voxels make.
+                looseBars[i] = Ui.AddImage("Loose", back, Ui.Bottom, Vector2.zero, Vector2.zero, Ui.Accent).rectTransform;
+                Ui.Stretch(looseBars[i], 0f);
+                looseBars[i].anchorMax = Vector2.zero;
+                looseBars[i].offsetMax = new Vector2(0f, 5f);
                 counts[i] = AddText("Count", frames[i].transform, Ui.Center, Vector2.zero, Vector2.zero, 22, TextAnchor.LowerRight);
                 Ui.Stretch(counts[i].rectTransform, 6f);
             }
 
             itemName = AddText("Item Name", transform, Ui.Bottom, new Vector2(0f, 125f), new Vector2(600f, 40f), 26, TextAnchor.MiddleCenter);
+            chisel = AddText("Chisel", transform, Ui.Bottom, new Vector2(0f, 162f), new Vector2(900f, 40f), 24, TextAnchor.MiddleCenter);
             problem = AddText("Save Problem", transform, new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(1500f, 70f), 26, TextAnchor.MiddleCenter);
         }
 

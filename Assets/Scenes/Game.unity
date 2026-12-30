@@ -525,6 +525,7 @@ MonoBehaviour:
   sprintSpeed: 7
   jumpSpeed: 8.5
   gravity: 28
+  stepHeight: 0.55
   mouseSensitivity: 0.1
 --- !u!114 &700000004
 MonoBehaviour:
