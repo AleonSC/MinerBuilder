@@ -10,15 +10,24 @@ Open the folder in Unity Hub, open `Assets/Scenes/Game.unity`, press Play.
 | Hold left mouse | Mine |
 | Right mouse | Place |
 | 1-9 or scroll | Pick a hotbar slot |
+| F | Change how blocks look |
 | Esc | Free the mouse |
+
+## Block looks
+
+Aim at a block and press F. Pick a look, then use it on just that block, every block of that kind, the ones you place next, or the whole world. **Draw my own from this** opens a pixel editor.
+
+Your looks are saved as PNGs in `Looks/<block name>` inside Unity's [persistent data folder](https://docs.unity3d.com/ScriptReference/Application-persistentDataPath.html). You can also put your own there: 48x16 (top, side, bottom from left to right) or 16x16 for every face. To delete a look, delete its file. Changes there show up the next time you press Play.
 
 ## Layout
 
 - `Assets/Scripts/Core`: world data, terrain, meshing, collision, inventory. No scene objects, covered by `Assets/Tests`.
 - `Assets/Scripts/Game`: the components in the scene (world, player, mining and placing, HUD).
-- `Assets/Resources/Blocks`: one 16x16 PNG per block texture.
+- `Assets/Resources/Blocks`: one folder per built-in style, each with one 16x16 PNG per block texture.
 
-**Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG with Read/Write enabled and compression off.
+**Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG to every style folder with Read/Write enabled and compression off.
+
+**Add a built-in style:** add its name to `BlockLooks.Styles` and a folder with the same file names.
 
 ## Where later features plug in
 

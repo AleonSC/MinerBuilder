@@ -15,10 +15,16 @@ namespace MinerBuilder
         [SerializeField] Material outlineMaterial;
         [SerializeField] float reach = 5f;
 
+        readonly byte[] placingLooks = new byte[Blocks.Count];
         GameObject outline;
+        VoxelHit hit;
+        bool aiming;
         Vector3Int target;
         float minedSeconds;
         float nextPlaceTime;
+
+        /// <summary>Raised when the look for placed blocks changes.</summary>
+        public event System.Action PlacingLookChanged;
 
         public Inventory Inventory { get; } = new Inventory(HotbarSize);
         public int SelectedSlot { get; private set; }
@@ -36,16 +42,32 @@ namespace MinerBuilder
         {
             Mouse mouse = Mouse.current;
             Keyboard keyboard = Keyboard.current;
-            VoxelHit hit = default;
-            bool aiming = player.HasControl && mouse != null && keyboard != null
+            hit = default;
+            aiming = player.HasControl && mouse != null && keyboard != null
                 && VoxelPhysics.Raycast(worldView.World, head.position, head.forward, reach, out hit);
 
             outline.SetActive(aiming);
             if (aiming) outline.transform.position = hit.Block;
             if (player.HasControl && mouse != null && keyboard != null) SelectSlot(mouse, keyboard);
 
-            Mine(aiming && mouse.leftButton.isPressed, hit);
-            if (aiming) Place(mouse, hit);
+            Mine(aiming && mouse.leftButton.isPressed);
+            if (aiming) Place(mouse);
+        }
+
+        /// <summary>The block under the crosshair, if there is one in reach.</summary>
+        public bool TryGetTarget(out Vector3Int block)
+        {
+            block = hit.Block;
+            return aiming;
+        }
+
+        /// <summary>The look given to blocks of this kind when they are placed.</summary>
+        public byte GetPlacingLook(ushort block) => placingLooks[block];
+
+        public void SetPlacingLook(ushort block, byte look)
+        {
+            placingLooks[block] = look;
+            PlacingLookChanged?.Invoke();
         }
 
         void SelectSlot(Mouse mouse, Keyboard keyboard)
@@ -58,7 +80,7 @@ namespace MinerBuilder
             else if (scroll < 0f) SelectedSlot = (SelectedSlot + 1) % HotbarSize;
         }
 
-        void Mine(bool mining, VoxelHit hit)
+        void Mine(bool mining)
         {
             if (!mining || hit.Block != target) minedSeconds = 0f;
             target = hit.Block;
@@ -86,7 +108,7 @@ namespace MinerBuilder
             Inventory.Add(block.Drop, 1);
         }
 
-        void Place(Mouse mouse, VoxelHit hit)
+        void Place(Mouse mouse)
         {
             bool pressed = mouse.rightButton.wasPressedThisFrame;
             if (!pressed && (!mouse.rightButton.isPressed || Time.time < nextPlaceTime)) return;
@@ -95,7 +117,7 @@ namespace MinerBuilder
             Vector3Int spot = hit.Block + hit.Normal;
             if (held.IsEmpty || worldView.World.GetBlock(spot) != Blocks.Air) return;
             if (VoxelPhysics.Overlaps(player.Body, spot)) return;
-            if (!worldView.World.SetBlock(spot, held.Id)) return;
+            if (!worldView.World.SetBlock(spot, held.Id, placingLooks[held.Id])) return;
 
             Inventory.TakeOne(SelectedSlot);
             nextPlaceTime = Time.time + PlaceInterval;

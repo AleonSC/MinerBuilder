@@ -24,7 +24,7 @@ namespace MinerBuilder
     public static class ChunkMesher
     {
         /// <summary>The atlas is a square grid with this many tiles per side.</summary>
-        public const int AtlasTiles = 8;
+        public const int AtlasTiles = 32;
 
         static readonly Vector3Int[] Directions =
         {
@@ -45,7 +45,7 @@ namespace MinerBuilder
         };
 
         /// <summary>Fills <paramref name="mesh"/> with geometry local to the chunk's corner.</summary>
-        public static void Build(VoxelWorld world, Vector2Int coord, MeshData mesh)
+        public static void Build(VoxelWorld world, BlockLooks looks, Vector2Int coord, MeshData mesh)
         {
             mesh.Clear();
             Chunk chunk = world.GetChunk(coord);
@@ -56,8 +56,9 @@ namespace MinerBuilder
             for (int z = 0; z < Chunk.Size; z++)
             for (int x = 0; x < Chunk.Size; x++)
             {
-                BlockType block = Blocks.Get(chunk[x, y, z]);
-                if (!block.Solid) continue;
+                ushort id = chunk[x, y, z];
+                if (!Blocks.Get(id).Solid) continue;
+                BlockLook look = looks.Resolve(id, chunk.GetLook(x, y, z));
 
                 for (int d = 0; d < 6; d++)
                 {
@@ -67,7 +68,7 @@ namespace MinerBuilder
                     ushort neighbour = inside ? chunk[nx, ny, nz] : world.GetBlock(originX + nx, ny, originZ + nz);
                     if (Blocks.Get(neighbour).Solid) continue;
 
-                    int tile = d == 0 ? block.Top : d == 1 ? block.Bottom : block.Side;
+                    int tile = d == 0 ? look.Top : d == 1 ? look.Bottom : look.Side;
                     AddFace(mesh, new Vector3(x, y, z), d, tile);
                 }
             }

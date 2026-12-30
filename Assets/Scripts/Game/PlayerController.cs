@@ -23,6 +23,9 @@ namespace MinerBuilder
         /// <summary>False while the mouse is free, for example after pressing Escape.</summary>
         public bool HasControl { get; private set; }
 
+        /// <summary>True while a menu has the mouse.</summary>
+        public bool InMenu { get; private set; }
+
         /// <summary>The space the player's body takes up.</summary>
         public Bounds Body => new Bounds(transform.position + Vector3.up * (Size.y / 2f), Size);
 
@@ -31,6 +34,12 @@ namespace MinerBuilder
             Vector3Int spawn = Vector3Int.FloorToInt(transform.position);
             transform.position = new Vector3(spawn.x + 0.5f, worldView.World.SurfaceY(spawn.x, spawn.z) + 0.01f, spawn.z + 0.5f);
             SetControl(true);
+        }
+
+        public void SetMenuOpen(bool open)
+        {
+            InMenu = open;
+            SetControl(!open);
         }
 
         void OnApplicationFocus(bool focused)
@@ -46,8 +55,11 @@ namespace MinerBuilder
 
             // The mouse can jump when it locks, so ignore input on the frame control comes back.
             bool hadControl = HasControl;
-            if (keyboard.escapeKey.wasPressedThisFrame) SetControl(false);
-            else if (!HasControl && mouse.leftButton.wasPressedThisFrame) SetControl(true);
+            if (!InMenu)
+            {
+                if (keyboard.escapeKey.wasPressedThisFrame) SetControl(false);
+                else if (!HasControl && mouse.leftButton.wasPressedThisFrame) SetControl(true);
+            }
 
             bool active = hadControl && HasControl;
             if (active) Look(mouse.delta.ReadValue());

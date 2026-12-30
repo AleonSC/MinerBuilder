@@ -45,7 +45,7 @@ namespace MinerBuilder.Tests
             var world = new VoxelWorld((chunk, coord) => { });
             world.SetBlock(new Vector3Int(0, 5, 0), Blocks.Grass);
             var mesh = new MeshData();
-            ChunkMesher.Build(world, Vector2Int.zero, mesh);
+            ChunkMesher.Build(world, new BlockLooks(), Vector2Int.zero, mesh);
 
             Assert.AreEqual(24, mesh.Vertices.Count);
             Assert.AreEqual(36, mesh.Triangles.Count);
@@ -68,7 +68,7 @@ namespace MinerBuilder.Tests
             world.SetBlock(new Vector3Int(15, 5, 0), Blocks.Stone);
             world.SetBlock(new Vector3Int(16, 5, 0), Blocks.Stone);
             var mesh = new MeshData();
-            ChunkMesher.Build(world, Vector2Int.zero, mesh);
+            ChunkMesher.Build(world, new BlockLooks(), Vector2Int.zero, mesh);
             Assert.AreEqual(5 * 4, mesh.Vertices.Count);
         }
 
@@ -126,6 +126,105 @@ namespace MinerBuilder.Tests
             Assert.IsTrue(inventory[1].IsEmpty);
             Assert.IsFalse(inventory.TakeOne(1));
             Assert.IsTrue(inventory.HasRoomFor(Blocks.Stone));
+        }
+
+        [Test]
+        public void Looks_OneBlockCanDifferFromItsKind()
+        {
+            VoxelWorld world = FlatWorld();
+            var looks = new BlockLooks();
+            var spot = new Vector3Int(-5, 12, 3);
+            world.SetBlock(spot, Blocks.Stone, BlockLooks.Fixed(2));
+            looks.SetCurrent(Blocks.Stone, 5);
+
+            Assert.AreEqual("Cartoon", looks.Resolve(Blocks.Stone, world.GetLook(spot)).Name);
+            Assert.AreEqual("Neon", looks.Resolve(Blocks.Stone, world.GetLook(new Vector3Int(0, 9, 0))).Name);
+
+            world.SetBlock(spot, Blocks.Air);
+            world.SetBlock(spot, Blocks.Stone);
+            Assert.AreEqual(BlockLooks.Follow, world.GetLook(spot), "mining a block must clear its look");
+        }
+
+        [Test]
+        public void Looks_CustomTilesNeverOverlapAndRunOutSafely()
+        {
+            var looks = new BlockLooks();
+            var used = new System.Collections.Generic.HashSet<int>();
+            for (int tile = 0; tile < BlockLooks.Styles.Length * Blocks.Textures.Count; tile++) used.Add(tile);
+
+            int added = 0;
+            for (ushort block = 1; block < Blocks.Count; block++)
+            {
+                int index;
+                while ((index = looks.AddCustom(block, "Mine")) >= 0)
+                {
+                    BlockLook look = looks.For(block)[index];
+                    Assert.IsTrue(used.Add(look.Top) && used.Add(look.Side) && used.Add(look.Bottom));
+                    Assert.Less(look.Bottom, ChunkMesher.AtlasTiles * ChunkMesher.AtlasTiles);
+                    Assert.AreSame(look, looks.Resolve(block, BlockLooks.Fixed(index)));
+                    added++;
+                }
+            }
+            Assert.Greater(added, 300);
+        }
+
+        [Test]
+        public void Mesher_UsesTheLookOfEachBlock()
+        {
+            var world = new VoxelWorld((chunk, coord) => { });
+            var looks = new BlockLooks();
+            world.SetBlock(new Vector3Int(0, 5, 0), Blocks.Grass, BlockLooks.Fixed(3));
+            var mesh = new MeshData();
+            ChunkMesher.Build(world, looks, Vector2Int.zero, mesh);
+            Rect top = ChunkMesher.TileRect(looks.For(Blocks.Grass)[3].Top);
+            Assert.AreEqual(top.min, mesh.Uvs[0]);
+        }
+
+        static Color32[] Solid(byte value)
+        {
+            var pixels = new Color32[LookDraft.Size * LookDraft.Size];
+            for (int i = 0; i < pixels.Length; i++) pixels[i] = new Color32(value, value, value, 255);
+            return pixels;
+        }
+
+        [Test]
+        public void Draft_LineFillAndUndo()
+        {
+            var draft = new LookDraft(Solid(1), Solid(2), Solid(3));
+            var red = new Color32(255, 0, 0, 255);
+            Assert.IsFalse(draft.SameOnAllFaces);
+
+            draft.Remember();
+            draft.DrawLine(1, new Vector2Int(5, 0), new Vector2Int(5, 15), red);
+            for (int y = 0; y < 16; y++) Assert.AreEqual(red, draft[1, 5, y]);
+            Assert.AreEqual(1, draft[0, 5, 5].r, "the other faces stay as they were");
+
+            draft.Remember();
+            draft.Fill(1, new Vector2Int(0, 0), red);
+            Assert.AreEqual(red, draft[1, 4, 15]);
+            Assert.AreEqual(2, draft[1, 6, 0].r, "the line stops the fill");
+
+            draft.Undo();
+            Assert.AreEqual(2, draft[1, 0, 0].r);
+            draft.Undo();
+            Assert.AreEqual(2, draft[1, 5, 5].r);
+            draft.Undo();
+        }
+
+        [Test]
+        public void Draft_SameOnAllFaces()
+        {
+            var draft = new LookDraft(Solid(7), Solid(7), Solid(7));
+            Assert.IsTrue(draft.SameOnAllFaces);
+            var blue = new Color32(0, 0, 255, 255);
+            draft.DrawLine(0, new Vector2Int(2, 2), new Vector2Int(2, 2), blue);
+            Assert.AreEqual(blue, draft[2, 2, 2]);
+
+            draft.SetSameOnAllFaces(false, 0);
+            draft.DrawLine(1, new Vector2Int(9, 9), new Vector2Int(9, 9), blue);
+            Assert.AreEqual(7, draft[0, 9, 9].r);
+            draft.SetSameOnAllFaces(true, 1);
+            Assert.AreEqual(blue, draft[0, 9, 9]);
         }
     }
 }

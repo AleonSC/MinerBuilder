@@ -13,7 +13,7 @@ namespace MinerBuilder
         readonly Dictionary<Vector2Int, Chunk> chunks = new Dictionary<Vector2Int, Chunk>();
         readonly Action<Chunk, Vector2Int> generate;
 
-        /// <summary>Raised after a block changes, with its position.</summary>
+        /// <summary>Raised after a block or its look changes, with its position.</summary>
         public event Action<Vector3Int> BlockChanged;
 
         public VoxelWorld(Action<Chunk, Vector2Int> generate)
@@ -46,13 +46,18 @@ namespace MinerBuilder
         public bool IsSolid(int x, int y, int z) => Blocks.Get(GetBlock(x, y, z)).Solid;
 
         /// <summary>Returns false if the position is above or below the world.</summary>
-        public bool SetBlock(Vector3Int p, ushort id)
+        public bool SetBlock(Vector3Int p, ushort id, byte look = BlockLooks.Follow)
         {
             if (p.y < 0 || p.y >= Chunk.Height) return false;
-            GetChunk(ChunkOf(p.x, p.z))[p.x & Chunk.Mask, p.y, p.z & Chunk.Mask] = id;
+            Chunk chunk = GetChunk(ChunkOf(p.x, p.z));
+            chunk[p.x & Chunk.Mask, p.y, p.z & Chunk.Mask] = id;
+            chunk.SetLook(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask, look);
             BlockChanged?.Invoke(p);
             return true;
         }
+
+        public byte GetLook(Vector3Int p) => p.y < 0 || p.y >= Chunk.Height ? BlockLooks.Follow
+            : GetChunk(ChunkOf(p.x, p.z)).GetLook(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask);
 
         /// <summary>Y of the first open space above the highest solid block in a column.</summary>
         public int SurfaceY(int x, int z)

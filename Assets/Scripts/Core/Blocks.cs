@@ -11,7 +11,7 @@ namespace MinerBuilder
         public float Hardness;
         /// <summary>Block id that goes into the inventory when mined.</summary>
         public ushort Drop;
-        /// <summary>Tile indices into <see cref="Blocks.Textures"/>.</summary>
+        /// <summary>Indices into <see cref="Blocks.Textures"/>.</summary>
         public int Top, Side, Bottom;
         public bool Solid = true;
 
@@ -20,7 +20,7 @@ namespace MinerBuilder
 
     /// <summary>
     /// Every block in the game. To add one: add an id, add a Define line, and drop a 16x16 PNG
-    /// with the texture's name into Assets/Resources/Blocks.
+    /// with the texture's name into each style folder in Assets/Resources/Blocks.
     /// </summary>
     public static class Blocks
     {
@@ -38,7 +38,7 @@ namespace MinerBuilder
         static readonly List<BlockType> types = new List<BlockType>();
         static readonly List<string> textures = new List<string>();
 
-        /// <summary>Texture names, in atlas tile order.</summary>
+        /// <summary>Texture names. Every style has one PNG for each.</summary>
         public static IReadOnlyList<string> Textures => textures;
         public static int Count => types.Count;
 
@@ -70,13 +70,13 @@ namespace MinerBuilder
                 Name = name,
                 Hardness = hardness,
                 Drop = drop == Air ? id : drop,
-                Side = Tile(side),
-                Top = Tile(top ?? side),
-                Bottom = Tile(bottom ?? side),
+                Side = Texture(side),
+                Top = Texture(top ?? side),
+                Bottom = Texture(bottom ?? side),
             });
         }
 
-        static int Tile(string texture)
+        static int Texture(string texture)
         {
             int index = textures.IndexOf(texture);
             if (index >= 0) return index;

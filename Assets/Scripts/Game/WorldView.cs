@@ -11,26 +11,33 @@ namespace MinerBuilder
         [SerializeField] int seed = 1337;
         [SerializeField, Range(2, 16)] int viewRadius = 6;
         [SerializeField, Range(1, 8)] int chunksPerFrame = 2;
+        [SerializeField, Range(1, 32)] int restylesPerFrame = 3;
         [SerializeField] Material blockMaterial;
         [SerializeField] Transform viewer;
 
         readonly Dictionary<Vector2Int, MeshFilter> views = new Dictionary<Vector2Int, MeshFilter>();
         readonly HashSet<Vector2Int> dirty = new HashSet<Vector2Int>();
+        readonly Queue<Vector2Int> restyle = new Queue<Vector2Int>();
         readonly List<Vector2Int> loadOrder = new List<Vector2Int>();
         readonly List<Vector2Int> toUnload = new List<Vector2Int>();
         readonly MeshData meshData = new MeshData();
         Material material;
 
         public VoxelWorld World { get; private set; }
-        public Texture2D Atlas { get; private set; }
+        public BlockLooks Looks { get; private set; }
+        public BlockAtlas Atlas { get; private set; }
 
         void Awake()
         {
             World = new VoxelWorld(new TerrainGenerator(seed).Generate);
             World.BlockChanged += OnBlockChanged;
 
-            Atlas = BlockAtlas.Build();
-            material = new Material(blockMaterial) { mainTexture = Atlas };
+            Looks = new BlockLooks();
+            Atlas = new BlockAtlas();
+            LookStore.Load(Looks, Atlas);
+            Atlas.Apply();
+            Looks.CurrentChanged += OnCurrentLookChanged;
+            material = new Material(blockMaterial) { mainTexture = Atlas.Texture };
 
             for (int z = -viewRadius; z <= viewRadius; z++)
             for (int x = -viewRadius; x <= viewRadius; x++)
@@ -46,7 +53,7 @@ namespace MinerBuilder
             foreach (MeshFilter view in views.Values)
                 if (view != null) Destroy(view.sharedMesh);
             Destroy(material);
-            Destroy(Atlas);
+            Destroy(Atlas.Texture);
         }
 
         void LateUpdate()
@@ -56,10 +63,21 @@ namespace MinerBuilder
                 if (views.TryGetValue(coord, out MeshFilter view)) Rebuild(coord, view);
             dirty.Clear();
 
-            Vector3Int position = Vector3Int.FloorToInt(viewer.position);
-            Vector2Int center = VoxelWorld.ChunkOf(position.x, position.z);
+            for (int i = 0; i < restylesPerFrame && restyle.Count > 0; i++)
+            {
+                Vector2Int coord = restyle.Dequeue();
+                if (views.TryGetValue(coord, out MeshFilter view)) Rebuild(coord, view);
+            }
+
+            Vector2Int center = ViewerChunk();
             Load(center);
             Unload(center);
+        }
+
+        Vector2Int ViewerChunk()
+        {
+            Vector3Int position = Vector3Int.FloorToInt(viewer.position);
+            return VoxelWorld.ChunkOf(position.x, position.z);
         }
 
         void Load(Vector2Int center)
@@ -106,13 +124,23 @@ namespace MinerBuilder
 
         void Rebuild(Vector2Int coord, MeshFilter view)
         {
-            ChunkMesher.Build(World, coord, meshData);
+            ChunkMesher.Build(World, Looks, coord, meshData);
             Mesh mesh = view.sharedMesh;
             mesh.Clear();
             mesh.SetVertices(meshData.Vertices);
             mesh.SetNormals(meshData.Normals);
             mesh.SetUVs(0, meshData.Uvs);
             mesh.SetTriangles(meshData.Triangles, 0);
+        }
+
+        void OnCurrentLookChanged()
+        {
+            // Every chunk needs a new mesh, so spread them over a few frames, nearest first.
+            Vector2Int center = ViewerChunk();
+            var coords = new List<Vector2Int>(views.Keys);
+            coords.Sort((a, b) => (a - center).sqrMagnitude.CompareTo((b - center).sqrMagnitude));
+            restyle.Clear();
+            foreach (Vector2Int coord in coords) restyle.Enqueue(coord);
         }
 
         void OnBlockChanged(Vector3Int block)

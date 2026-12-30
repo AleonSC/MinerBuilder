@@ -1,0 +1,106 @@
+using System;
+using UnityEngine;
+
+namespace MinerBuilder
+{
+    /// <summary>Colours and small builders shared by the HUD and the look menu.</summary>
+    public static class Ui
+    {
+        public static readonly Color Panel = new Color32(0x1E, 0x24, 0x2C, 0xB4);
+        public static readonly Color SolidPanel = new Color32(0x1E, 0x24, 0x2C, 0xF5);
+        public static readonly Color Control = new Color32(0x3A, 0x44, 0x50, 0xFF);
+        public static readonly Color Accent = new Color32(0xF2, 0xB1, 0x34, 0xFF);
+        public static readonly Color Light = new Color32(0xF7, 0xF3, 0xE8, 0xFF);
+        public static readonly Color Dark = new Color32(0x1E, 0x24, 0x2C, 0xFF);
+
+        public static readonly Vector2 Center = new Vector2(0.5f, 0.5f);
+        public static readonly Vector2 Bottom = new Vector2(0.5f, 0f);
+
+        public static Canvas AddCanvas(GameObject owner, int order)
+        {
+            var canvas = owner.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = order;
+            var scaler = owner.AddComponent<UnityEngine.UI.CanvasScaler>();
+            scaler.uiScaleMode = UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+            return canvas;
+        }
+
+        public static T Add<T>(string label, Transform parent, Vector2 anchor, Vector2 position, Vector2 size) where T : UnityEngine.UI.Graphic
+        {
+            var child = new GameObject(label, typeof(RectTransform));
+            child.transform.SetParent(parent, false);
+            var graphic = child.AddComponent<T>();
+            graphic.raycastTarget = false;
+            graphic.rectTransform.anchorMin = graphic.rectTransform.anchorMax = anchor;
+            graphic.rectTransform.anchoredPosition = position;
+            graphic.rectTransform.sizeDelta = size;
+            return graphic;
+        }
+
+        public static UnityEngine.UI.Image AddImage(string label, Transform parent, Vector2 anchor, Vector2 position, Vector2 size, Color color)
+        {
+            var image = Add<UnityEngine.UI.Image>(label, parent, anchor, position, size);
+            image.color = color;
+            return image;
+        }
+
+        public static UnityEngine.UI.Text AddText(string label, Transform parent, Vector2 anchor, Vector2 position, Vector2 size, int fontSize, TextAnchor alignment)
+        {
+            var text = Add<UnityEngine.UI.Text>(label, parent, anchor, position, size);
+            text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            text.fontSize = fontSize;
+            text.alignment = alignment;
+            text.color = Light;
+            return text;
+        }
+
+        public static UnityEngine.UI.Button AddButton(string label, Transform parent, Vector2 position, Vector2 size, Color color, Action onClick)
+        {
+            UnityEngine.UI.Image image = AddImage(label, parent, Center, position, size, color);
+            image.raycastTarget = true;
+            var button = image.gameObject.AddComponent<UnityEngine.UI.Button>();
+            button.targetGraphic = image;
+            // Keyboard focus would let Space, the jump key, press the last button again.
+            button.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.None };
+            button.onClick.AddListener(() => onClick());
+            return button;
+        }
+
+        public static UnityEngine.UI.Text AddTextButton(string label, Transform parent, Vector2 position, Vector2 size, Color color, Action onClick)
+        {
+            UnityEngine.UI.Button button = AddButton(label, parent, position, size, color, onClick);
+            UnityEngine.UI.Text text = AddText("Label", button.transform, Center, Vector2.zero, Vector2.zero, 24, TextAnchor.MiddleCenter);
+            Stretch(text.rectTransform, 4f);
+            text.text = label;
+            text.color = color == Accent ? Dark : Light;
+            return text;
+        }
+
+        /// <summary>A slider from 0 to 1.</summary>
+        public static UnityEngine.UI.Slider AddSlider(string label, Transform parent, Vector2 position, Vector2 size, Action<float> onChange)
+        {
+            UnityEngine.UI.Image track = AddImage(label, parent, Center, position, size, Control);
+            track.raycastTarget = true;
+            UnityEngine.UI.Image handle = AddImage("Handle", track.transform, Center, Vector2.zero, new Vector2(16f, 10f), Light);
+            handle.raycastTarget = true;
+
+            var slider = track.gameObject.AddComponent<UnityEngine.UI.Slider>();
+            slider.handleRect = handle.rectTransform;
+            slider.targetGraphic = handle;
+            slider.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.None };
+            slider.onValueChanged.AddListener(value => onChange(value));
+            return slider;
+        }
+
+        public static void Stretch(RectTransform rect, float margin)
+        {
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.one * margin;
+            rect.offsetMax = Vector2.one * -margin;
+        }
+    }
+}
