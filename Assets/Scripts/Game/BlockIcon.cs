@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace MinerBuilder
@@ -6,8 +7,13 @@ namespace MinerBuilder
     [RequireComponent(typeof(CanvasRenderer))]
     public sealed class BlockIcon : UnityEngine.UI.MaskableGraphic
     {
+        static readonly Vector3 TowardViewer = new Vector3(1f, 1f, -1f);
+
         Texture texture;
         Rect top, side;
+        // Set for things that aren't full cubes: their surface, in the space from 0 to 1, and the look it was made with.
+        MeshData shape;
+        BlockLook shapeLook;
 
         public override Texture mainTexture => texture != null ? texture : base.mainTexture;
 
@@ -16,11 +22,26 @@ namespace MinerBuilder
             texture = source;
             top = topUv;
             side = sideUv;
+            shape = null;
             SetAllDirty();
         }
 
-        public void Show(BlockAtlas atlas, BlockLook look) =>
+        public void Show(BlockAtlas atlas, ushort block, BlockLook look)
+        {
+            MeshData before = shape;
             Show(atlas.Texture, ChunkMesher.TileRect(look.Top), ChunkMesher.TileRect(look.Side));
+            if (!Blocks.Get(block).IsPipe) return;
+            if (before != null && shapeLook == look)
+            {
+                shape = before;
+                return;
+            }
+            shapeLook = look;
+            // A straight piece with a ring at both ends.
+            const int leftAndRight = (1 << 2) | (1 << 3);
+            shape = new MeshData();
+            ChunkMesher.AddShape(shape, new PipeShapes().Frame(leftAndRight, leftAndRight, leftAndRight), look);
+        }
 
         protected override void OnPopulateMesh(UnityEngine.UI.VertexHelper vh)
         {
@@ -33,9 +54,37 @@ namespace MinerBuilder
             Vector2 leftUp = middle + new Vector2(-w, h / 2f), leftDown = middle + new Vector2(-w, -h / 2f);
             Vector2 rightUp = middle + new Vector2(w, h / 2f), rightDown = middle + new Vector2(w, -h / 2f);
 
+            if (shape != null)
+            {
+                AddShape(vh, leftDown, new Vector2(w, -h / 2f), new Vector2(0f, h), new Vector2(w, h / 2f));
+                return;
+            }
             AddFace(vh, top, 1f, middle, leftUp, up, rightUp);
             AddFace(vh, side, 0.82f, leftDown, leftUp, middle, down);
             AddFace(vh, side, 0.62f, down, middle, rightUp, rightDown);
+        }
+
+        // Seen from the right (+x), the front (-z) and above. The arguments are where the corner and axes end up.
+        void AddShape(UnityEngine.UI.VertexHelper vh, Vector2 origin, Vector2 x, Vector2 y, Vector2 z)
+        {
+            var faces = new List<int>();
+            for (int i = 0; i < shape.Vertices.Count; i += 4)
+                if (Vector3.Dot(shape.Normals[i], TowardViewer) > 0f) faces.Add(i);
+            // Farthest first, so nearer faces cover them.
+            float Depth(int face) => Vector3.Dot(shape.Vertices[face] + shape.Vertices[face + 2], TowardViewer);
+            faces.Sort((a, b) => Depth(a).CompareTo(Depth(b)));
+
+            foreach (int face in faces)
+            {
+                Vector2 Place(int corner)
+                {
+                    Vector3 v = shape.Vertices[face + corner];
+                    return origin + x * v.x + y * v.y + z * v.z;
+                }
+                Vector3 normal = shape.Normals[face];
+                Rect uv = Rect.MinMaxRect(shape.Uvs[face].x, shape.Uvs[face].y, shape.Uvs[face + 2].x, shape.Uvs[face + 2].y);
+                AddFace(vh, uv, normal.y > 0f ? 1f : normal.z < 0f ? 0.82f : 0.62f, Place(0), Place(1), Place(2), Place(3));
+            }
         }
 
         // Corners go bottom-left, top-left, top-right, bottom-right of the tile.

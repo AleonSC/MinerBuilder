@@ -63,7 +63,7 @@ namespace MinerBuilder
             count.text = stack.Count == 0 ? "" : stack.Count.ToString();
             looseBar.gameObject.SetActive(stack.Loose > 0);
             looseBar.anchorMax = new Vector2(stack.Loose / (float)CarvedBlock.Volume, 0f);
-            if (!stack.IsEmpty) icon.Show(atlas, look);
+            if (!stack.IsEmpty) icon.Show(atlas, stack.Id, look);
         }
 
         public void OnPointerClick(PointerEventData data) => Clicked?.Invoke(this, data);

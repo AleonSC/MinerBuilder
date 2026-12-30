@@ -13,6 +13,9 @@ namespace MinerBuilder
         readonly Dictionary<Vector2Int, Chunk> chunks = new Dictionary<Vector2Int, Chunk>();
         readonly HashSet<Vector2Int> unsaved = new HashSet<Vector2Int>();
         readonly Action<Chunk, Vector2Int> generate;
+        readonly PipeShapes pipeShapes = new PipeShapes();
+
+        public PipeNetwork Pipes { get; }
 
         /// <summary>Chunks changed since they were last saved.</summary>
         public IReadOnlyCollection<Vector2Int> Unsaved => unsaved;
@@ -23,6 +26,7 @@ namespace MinerBuilder
         public VoxelWorld(Action<Chunk, Vector2Int> generate)
         {
             this.generate = generate;
+            Pipes = new PipeNetwork(this);
         }
 
         public static Vector2Int ChunkOf(int x, int z) => new Vector2Int(x >> Chunk.Bits, z >> Chunk.Bits);
@@ -71,6 +75,90 @@ namespace MinerBuilder
         public Inventory GetContainer(Vector3Int p) => p.y < 0 || p.y >= Chunk.Height ? null
             : GetChunk(ChunkOf(p.x, p.z)).GetContainer(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask);
 
+        /// <summary>Adds everything stored in a chest or moving through a pipe. Returns false if there was nothing.</summary>
+        public bool AddContents(Vector3Int p, Dictionary<ushort, int> into)
+        {
+            bool any = false;
+            Inventory container = GetContainer(p);
+            for (int i = 0; container != null && i < container.Size; i++)
+            {
+                if (container[i].IsEmpty) continue;
+                AddTo(into, container[i].Id, container[i].Voxels);
+                any = true;
+            }
+
+            Pipe pipe = GetPipe(p);
+            for (int i = 0; pipe != null && i < pipe.Items.Count; i++)
+            {
+                AddTo(into, pipe.Items[i].Stack.Id, pipe.Items[i].Stack.Voxels);
+                any = true;
+            }
+            return any;
+        }
+
+        // Pipes. Sides are numbered like ChunkMesher.Directions and masks have one bit for each.
+
+        /// <summary>The state of a pipe, or null if there is no pipe here.</summary>
+        public Pipe GetPipe(Vector3Int p) => p.y < 0 || p.y >= Chunk.Height ? null
+            : GetChunk(ChunkOf(p.x, p.z)).GetPipe(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask);
+
+        /// <summary>The sides of a pipe that touch a chest.</summary>
+        public int GetPipeEnds(Vector3Int p)
+        {
+            JoinedSides(p, out _, out int ends);
+            return ends;
+        }
+
+        /// <summary>True if this side of a pipe takes items out of the chest there.</summary>
+        public bool PullsFrom(Vector3Int p, int side)
+        {
+            Pipe pipe = GetPipe(p);
+            return pipe != null && (pipe.Pulls & (1 << side)) != 0;
+        }
+
+        /// <summary>Switches one side of a pipe between putting items in and taking them out.</summary>
+        public void TogglePull(Vector3Int p, int side)
+        {
+            GetPipe(p).Pulls ^= 1 << side;
+            MarkUnsaved(p);
+            BlockChanged?.Invoke(p);
+        }
+
+        public CarvedBlock GetPipeFrame(Vector3Int p)
+        {
+            JoinedSides(p, out int joined, out int ends);
+            return pipeShapes.Frame(joined, ends, GetPipe(p).Pulls & ends);
+        }
+
+        /// <summary>The voxels to touch and aim at, or null if the block is a full cube or air.</summary>
+        public CarvedBlock GetShape(Vector3Int p)
+        {
+            ushort id = GetBlock(p);
+            if (id == Blocks.Carved) return GetCarved(p);
+            if (!Blocks.Get(id).IsPipe) return null;
+            JoinedSides(p, out int joined, out int ends);
+            return pipeShapes.Body(joined, ends, GetPipe(p).Pulls & ends);
+        }
+
+        void JoinedSides(Vector3Int p, out int joined, out int ends)
+        {
+            joined = ends = 0;
+            for (int side = 0; side < 6; side++)
+            {
+                BlockType next = Blocks.Get(GetBlock(p + ChunkMesher.Directions[side]));
+                if (next.Slots > 0) ends |= 1 << side;
+                if (next.Slots > 0 || next.IsPipe) joined |= 1 << side;
+            }
+        }
+
+        internal void CollectPipes(List<(Vector3Int Position, Pipe Pipe)> into)
+        {
+            foreach (KeyValuePair<Vector2Int, Chunk> chunk in chunks)
+                chunk.Value.CollectPipes(new Vector3Int(chunk.Key.x * Chunk.Size, 0, chunk.Key.y * Chunk.Size), into);
+        }
+
+        internal void MarkUnsaved(Vector3Int p) => unsaved.Add(ChunkOf(p.x, p.z));
+
         /// <summary>Changes the look of a block, or of every voxel of that kind if the block is carved.</summary>
         public void SetLook(Vector3Int p, ushort id, byte look)
         {
@@ -109,11 +197,11 @@ namespace MinerBuilder
                 if (carved.IsSolid(x, y, z)) AddTo(counts, carved.GetBlock(x, y, z), 1);
         }
 
-        /// <summary>Empties a cube of voxels. Does nothing to a block that holds items.</summary>
+        /// <summary>Empties a cube of voxels. Does nothing to a block that can't be chiselled.</summary>
         public void RemoveVoxels(Vector3Int corner, int size)
         {
             Vector3Int block = BlockOfVoxel(corner);
-            if (block.y < 0 || block.y >= Chunk.Height || GetContainer(block) != null) return;
+            if (block.y < 0 || block.y >= Chunk.Height || !Blocks.Get(GetBlock(block)).CanChisel) return;
             CarvedBlock carved = Carve(block);
             Vector3Int from = corner - block * CarvedBlock.Size;
             for (int y = from.y; y < from.y + size; y++)
@@ -127,7 +215,8 @@ namespace MinerBuilder
         public int AddVoxels(Vector3Int corner, int size, ushort id, byte look, int most)
         {
             Vector3Int block = BlockOfVoxel(corner);
-            if (block.y < 0 || block.y >= Chunk.Height || Blocks.Get(id).Slots > 0) return 0;
+            if (block.y < 0 || block.y >= Chunk.Height) return 0;
+            if (!Blocks.Get(id).CanChisel || !Blocks.Get(GetBlock(block)).CanChisel) return 0;
             CarvedBlock carved = Carve(block);
             Vector3Int from = corner - block * CarvedBlock.Size;
             int used = 0;

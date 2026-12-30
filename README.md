@@ -8,7 +8,7 @@ Open the folder in Unity Hub, open `Assets/Scenes/Game.unity`, press Play.
 |---|---|
 | WASD, Shift, Space | Move, sprint, jump |
 | Hold left mouse | Mine |
-| Right mouse | Place, or open a chest |
+| Right mouse | Place, open a chest, or switch a pipe's end |
 | 1-9 or scroll | Pick a hotbar slot |
 | E | Make things |
 | C | Take out or put away the chisel |
@@ -27,9 +27,21 @@ Cut voxels go into your hotbar, and 4,096 of them make a whole block again. The 
 Press E to make a chest from 4 logs. Place it and right-click it to open it. It has 27 slots.
 
 - Click a pile to move it to the other side. Right-click to move one block. Drag to put a pile in a certain slot.
-- Hold Shift to place a block against a chest instead of opening it.
+- Hold Shift to place a block against a chest or a pipe's end instead of using it.
 - Mining a chest takes everything in it along, so it only works if you have room for all of it.
 - Chests can't be chiselled.
+
+## Pipes
+
+Press E to make 4 pipes from 1 stone. Pipes join up with every pipe and chest next to them.
+
+1. Lay pipes from one chest to another.
+2. Right-click the pipe's end at the first chest. It turns into a big coloured ring and starts taking items out.
+
+- Each ring takes out two blocks a second, and items go to the nearest chest with room.
+- Nothing is taken out unless there is room for it somewhere on the line.
+- If a chest disappears while items are on their way to it, they look for another one or wait in the pipe.
+- Mining a pipe gives you what was in it. Pipes can't be chiselled.
 
 ## Block looks
 
@@ -53,7 +65,7 @@ Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, s
 
 **Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG to every style folder with Read/Write enabled and compression off.
 
-**Add a block that holds items:** also pass `slots:` in its `Define` line. Opening, saving and mining it then work like a chest.
+**Add a block that holds items:** also pass `slots:` in its `Define` line. Opening, saving, mining and pipes then work like with a chest.
 
 **Add something to make:** add a line to `Recipe.All`.
 
@@ -61,4 +73,4 @@ Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, s
 
 ## Where later features plug in
 
-- **Machines and pipes:** `VoxelWorld.GetContainer` gives the items in any chest, `Inventory.MoveTo` moves them, and `VoxelWorld.BlockChanged` reports every edit.
+- **Machines:** give the block `slots:`, and pipes already fill and empty it. `VoxelWorld.GetContainer` gives its items, and `PipeNetwork.Tick` shows how to run something every frame.

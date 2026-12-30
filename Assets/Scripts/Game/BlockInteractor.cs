@@ -27,6 +27,7 @@ namespace MinerBuilder
         int chiselIndex = 2;
         VoxelHit hit;
         bool aiming;
+        bool rightButtonSpent;
         Vector3Int target;
         float minedSeconds;
         float nextUseTime;
@@ -42,6 +43,8 @@ namespace MinerBuilder
         public float MiningProgress { get; private set; }
         /// <summary>Why the last use of the mouse did nothing, for the player to read. Otherwise empty.</summary>
         public string Refusal { get; private set; } = "";
+        /// <summary>What right click does to the thing under the crosshair, if that isn't obvious. Otherwise empty.</summary>
+        public string Hint { get; private set; } = "";
         /// <summary>True while the mouse cuts and adds voxels instead of whole blocks.</summary>
         public bool Chiselling { get; private set; }
         /// <summary>Width in voxels of the cube the chisel cuts.</summary>
@@ -83,16 +86,17 @@ namespace MinerBuilder
 
             outline.gameObject.SetActive(aiming);
             if (aiming) ShowOutline();
+            ShowHint();
 
             if (!aiming || !(mouse.leftButton.isPressed || mouse.rightButton.isPressed)) Refusal = "";
             Mine(aiming && !Chiselling && mouse.leftButton.isPressed);
             if (!aiming) return;
             if (!Chiselling)
             {
-                // Shift builds against a chest instead of opening it.
-                if (mouse.rightButton.wasPressedThisFrame && !keyboard.leftShiftKey.isPressed && Blocks.Get(hit.Id).Slots > 0)
-                    ContainerOpened?.Invoke(hit.Block);
-                else if (Used(mouse.rightButton)) Place();
+                // Shift builds against a chest or a pipe's end instead of using it.
+                if (!mouse.rightButton.isPressed) rightButtonSpent = false;
+                if (mouse.rightButton.wasPressedThisFrame && !keyboard.leftShiftKey.isPressed) rightButtonSpent = UseBlock();
+                if (!rightButtonSpent && Used(mouse.rightButton)) Place();
                 return;
             }
             if (Used(mouse.leftButton)) Cut();
@@ -156,6 +160,32 @@ namespace MinerBuilder
             Collect();
         }
 
+        /// <summary>Opens a chest or switches a pipe's end. Returns false for anything else.</summary>
+        bool UseBlock()
+        {
+            if (Blocks.Get(hit.Id).Slots > 0)
+            {
+                ContainerOpened?.Invoke(hit.Block);
+                return true;
+            }
+            int end = AimedPipeEnd();
+            if (end < 0) return false;
+            worldView.World.TogglePull(hit.Block, end);
+            return true;
+        }
+
+        /// <summary>The side of the aimed pipe's end at a chest, or -1.</summary>
+        int AimedPipeEnd() => aiming && Blocks.Get(hit.Id).IsPipe
+            ? PipeShapes.EndAt(hit.Voxel - hit.Block * CarvedBlock.Size, worldView.World.GetPipeEnds(hit.Block)) : -1;
+
+        void ShowHint()
+        {
+            int end = Chiselling ? -1 : AimedPipeEnd();
+            Hint = end < 0 ? ""
+                : worldView.World.PullsFrom(hit.Block, end) ? "Takes items out   Right click to put them in instead"
+                : "Puts items in   Right click to take them out instead";
+        }
+
         void Place()
         {
             ItemStack held = Inventory[SelectedSlot];
@@ -177,7 +207,7 @@ namespace MinerBuilder
         {
             ItemStack held = Inventory[SelectedSlot];
             Vector3Int corner = ChiselCorner(hit.Voxel + hit.Normal);
-            if (Blocks.Get(held.Id).Slots > 0)
+            if (!Blocks.Get(held.Id).CanChisel)
             {
                 Refusal = CantChisel(held.Id);
                 return;
@@ -195,10 +225,11 @@ namespace MinerBuilder
             Refusal = "";
             worldView.World.CountVoxels(corner, size, counts);
 
-            Inventory contents = worldView.World.GetContainer(VoxelWorld.BlockOfVoxel(corner));
-            if (contents != null && size < CarvedBlock.Size)
+            Vector3Int position = VoxelWorld.BlockOfVoxel(corner);
+            ushort id = worldView.World.GetBlock(position);
+            if (size < CarvedBlock.Size && !Blocks.Get(id).CanChisel)
             {
-                Refusal = CantChisel(worldView.World.GetBlock(VoxelWorld.BlockOfVoxel(corner)));
+                Refusal = CantChisel(id);
                 return false;
             }
 
@@ -206,26 +237,14 @@ namespace MinerBuilder
             {
                 BlockType block = Blocks.Get(count.Key);
                 if (!block.Mineable) return false;
-                AddDrop(block.Drop, count.Value);
+                drops.TryGetValue(block.Drop, out int before);
+                drops[block.Drop] = before + count.Value;
             }
 
-            bool holdsItems = false;
-            for (int i = 0; contents != null && i < contents.Size; i++)
-            {
-                if (contents[i].IsEmpty) continue;
-                AddDrop(contents[i].Id, contents[i].Voxels);
-                holdsItems = true;
-            }
-
+            bool holdsItems = size == CarvedBlock.Size && worldView.World.AddContents(position, drops);
             if (Inventory.HasRoomFor(drops)) return true;
             Refusal = holdsItems ? "No room for what's inside" : "Inventory full";
             return false;
-        }
-
-        void AddDrop(ushort id, int voxels)
-        {
-            drops.TryGetValue(id, out int before);
-            drops[id] = before + voxels;
         }
 
         static string CantChisel(ushort id) => $"{Blocks.Get(id).Name} can't be chiselled";

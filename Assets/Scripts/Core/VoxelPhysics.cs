@@ -64,8 +64,8 @@ namespace MinerBuilder
         }
 
         /// <summary>
-        /// Fills in the voxel for a ray that has reached a block. Returns false if the block is carved
-        /// and the ray goes through a hole.
+        /// Fills in the voxel for a ray that has reached a block. Returns false if the block isn't a
+        /// full cube and the ray misses it.
         /// </summary>
         static bool HitVoxel(VoxelWorld world, Vector3 origin, Vector3 direction, ref VoxelHit hit)
         {
@@ -75,12 +75,12 @@ namespace MinerBuilder
             // Rounding can put the entry point just outside.
             cell.Clamp(Vector3Int.zero, Vector3Int.one * CarvedBlock.Mask);
 
-            CarvedBlock carved = world.GetCarved(hit.Block);
+            CarvedBlock carved = world.GetShape(hit.Block);
+            hit.Id = world.GetBlock(hit.Block);
+            hit.Look = world.GetLook(hit.Block);
             if (carved == null)
             {
                 hit.Voxel = corner + cell;
-                hit.Id = world.GetBlock(hit.Block);
-                hit.Look = world.GetLook(hit.Block);
                 return true;
             }
 
@@ -109,8 +109,11 @@ namespace MinerBuilder
 
             hit.Distance += travelled / CarvedBlock.Size;
             hit.Voxel = corner + cell;
-            hit.Id = carved.GetBlock(cell.x, cell.y, cell.z);
-            hit.Look = carved.GetLook(cell.x, cell.y, cell.z);
+            if (hit.Id == Blocks.Carved)
+            {
+                hit.Id = carved.GetBlock(cell.x, cell.y, cell.z);
+                hit.Look = carved.GetLook(cell.x, cell.y, cell.z);
+            }
             return true;
         }
 
@@ -172,7 +175,7 @@ namespace MinerBuilder
             for (int x = from.x; x <= to.x; x++)
             {
                 if (!world.IsSolid(x, y, z)) continue;
-                CarvedBlock carved = world.GetCarved(new Vector3Int(x, y, z));
+                CarvedBlock carved = world.GetShape(new Vector3Int(x, y, z));
                 if (carved == null) return false;
 
                 VoxelRange(box.min, box.max, new Vector3Int(x, y, z), out Vector3Int first, out Vector3Int last);
@@ -211,7 +214,7 @@ namespace MinerBuilder
             {
                 if (!world.IsSolid(x, y, z)) continue;
                 var block = new Vector3Int(x, y, z);
-                CarvedBlock carved = world.GetCarved(block);
+                CarvedBlock carved = world.GetShape(block);
                 if (carved == null)
                 {
                     distance = StopAt(distance, face, block[axis], 1f);

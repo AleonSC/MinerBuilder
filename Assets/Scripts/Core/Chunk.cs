@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using UnityEngine;
 
 namespace MinerBuilder
 {
@@ -15,6 +16,7 @@ namespace MinerBuilder
         readonly byte[] looks = new byte[Size * Size * Height];
         readonly Dictionary<int, CarvedBlock> carved = new Dictionary<int, CarvedBlock>();
         readonly Dictionary<int, Inventory> containers = new Dictionary<int, Inventory>();
+        readonly Dictionary<int, Pipe> pipes = new Dictionary<int, Pipe>();
 
         /// <summary>Raised when the items in any container change.</summary>
         public event Action ContentsChanged;
@@ -27,7 +29,11 @@ namespace MinerBuilder
                 int index = Index(x, y, z);
                 if (blocks[index] == Blocks.Carved) carved.Remove(index);
                 // Setting the same block again, to change its look, keeps what is inside.
-                if (blocks[index] != value) containers.Remove(index);
+                if (blocks[index] != value)
+                {
+                    containers.Remove(index);
+                    pipes.Remove(index);
+                }
                 blocks[index] = value;
             }
         }
@@ -65,6 +71,27 @@ namespace MinerBuilder
             container.Changed += () => ContentsChanged?.Invoke();
             containers.Add(index, container);
             return container;
+        }
+
+        /// <summary>The state of a pipe, or null if there is no pipe here.</summary>
+        public Pipe GetPipe(int x, int y, int z)
+        {
+            int index = Index(x, y, z);
+            if (pipes.TryGetValue(index, out Pipe pipe)) return pipe;
+            if (!Blocks.Get(blocks[index]).IsPipe) return null;
+            pipe = new Pipe();
+            pipes.Add(index, pipe);
+            return pipe;
+        }
+
+        public void SetPipe(int x, int y, int z, Pipe pipe) => pipes[Index(x, y, z)] = pipe;
+
+        /// <summary>Lists the pipes that have something to do, with their positions in the chunk.</summary>
+        public void CollectPipes(Vector3Int corner, List<(Vector3Int Position, Pipe Pipe)> into)
+        {
+            foreach (KeyValuePair<int, Pipe> pipe in pipes)
+                if (!pipe.Value.IsIdle)
+                    into.Add((corner + new Vector3Int(pipe.Key & Mask, pipe.Key >> (Bits * 2), (pipe.Key >> Bits) & Mask), pipe.Value));
         }
 
         static int Index(int x, int y, int z) => (y << (Bits * 2)) | (z << Bits) | x;

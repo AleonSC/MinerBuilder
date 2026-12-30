@@ -13,7 +13,7 @@ namespace MinerBuilder
         [SerializeField] WorldSaver saver;
 
         readonly ItemSlot[] slots = new ItemSlot[BlockInteractor.HotbarSize];
-        UnityEngine.UI.Text itemName, chisel;
+        UnityEngine.UI.Text itemName, hint;
         UnityEngine.UI.Text problem;
         RectTransform miningBar;
         RectTransform miningFill;
@@ -44,8 +44,8 @@ namespace MinerBuilder
                 : held.IsEmpty ? ""
                 : interactor.Chiselling ? $"{Blocks.Get(held.Id).Name}, {held.Voxels:N0} voxels"
                 : Blocks.Get(held.Id).Name;
-            chisel.enabled = interactor.Chiselling;
-            if (interactor.Chiselling) chisel.text = $"Chisel, {interactor.ChiselSize} wide   R to change size   C to put away";
+            hint.text = interactor.Chiselling
+                ? $"Chisel, {interactor.ChiselSize} wide   R to change size   C to put away" : interactor.Hint;
 
             miningBar.gameObject.SetActive(interactor.MiningProgress > 0f);
             miningFill.anchorMax = new Vector2(interactor.MiningProgress, 1f);
@@ -80,7 +80,7 @@ namespace MinerBuilder
             }
 
             itemName = Ui.AddShadowText("Item Name", transform, Ui.Bottom, new Vector2(0f, 125f), new Vector2(600f, 40f), 26, TextAnchor.MiddleCenter);
-            chisel = Ui.AddShadowText("Chisel", transform, Ui.Bottom, new Vector2(0f, 162f), new Vector2(900f, 40f), 24, TextAnchor.MiddleCenter);
+            hint = Ui.AddShadowText("Hint", transform, Ui.Bottom, new Vector2(0f, 162f), new Vector2(900f, 40f), 24, TextAnchor.MiddleCenter);
             problem = Ui.AddShadowText("Save Problem", transform, new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(1500f, 70f), 26, TextAnchor.MiddleCenter);
         }
     }

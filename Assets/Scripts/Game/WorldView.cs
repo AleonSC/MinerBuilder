@@ -31,6 +31,8 @@ namespace MinerBuilder
         public bool CanSave { get; private set; }
         public BlockLooks Looks { get; private set; }
         public BlockAtlas Atlas { get; private set; }
+        /// <summary>Draws anything textured from <see cref="Atlas"/>.</summary>
+        public Material BlockMaterial => material;
 
         void Awake()
         {
@@ -181,12 +183,7 @@ namespace MinerBuilder
         void Rebuild(Vector2Int coord, MeshFilter view)
         {
             ChunkMesher.Build(World, Looks, coord, meshData);
-            Mesh mesh = view.sharedMesh;
-            mesh.Clear();
-            mesh.SetVertices(meshData.Vertices);
-            mesh.SetNormals(meshData.Normals);
-            mesh.SetUVs(0, meshData.Uvs);
-            mesh.SetTriangles(meshData.Triangles, 0);
+            meshData.CopyTo(view.sharedMesh);
         }
 
         void OnCurrentLookChanged()

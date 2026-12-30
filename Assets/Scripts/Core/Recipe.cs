@@ -8,6 +8,7 @@ namespace MinerBuilder
         public static readonly IReadOnlyList<Recipe> All = new[]
         {
             new Recipe(new ItemStack(Blocks.Chest, 1), new ItemStack(Blocks.Log, 4)),
+            new Recipe(new ItemStack(Blocks.Pipe, 4), new ItemStack(Blocks.Stone, 1)),
         };
 
         public readonly ItemStack Makes;

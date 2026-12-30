@@ -122,7 +122,7 @@ namespace MinerBuilder
             ItemStack stack = slot.Inventory[slot.Index];
             if (data.button != PointerEventData.InputButton.Left || stack.IsEmpty) return;
             dragged = slot;
-            ghost.Show(worldView.Atlas, LookOf(stack.Id));
+            ghost.Show(worldView.Atlas, stack.Id, LookOf(stack.Id));
             ghost.gameObject.SetActive(true);
             OnDragMoved(slot, data);
         }

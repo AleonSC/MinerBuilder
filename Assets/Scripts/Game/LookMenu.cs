@@ -267,13 +267,13 @@ namespace MinerBuilder
             lastLabel.text = Selected.Custom ? "Edit this look" : "Every kind of block";
             thisButton.interactable = hasTarget && target.Id == block;
             pageLabel.text = $"{page + 1} of {(looks.Count - 1) / PageSize + 1}";
-            preview.Show(worldView.Atlas, Selected);
+            preview.Show(worldView.Atlas, block, Selected);
 
             for (int i = 0; i < blockIcons.Count; i++)
             {
                 var id = (ushort)(i + 1);
                 blockFrames[i].color = id == block ? Ui.Accent : Ui.Control;
-                blockIcons[i].Show(worldView.Atlas, Looks.Resolve(id, BlockLooks.Follow));
+                blockIcons[i].Show(worldView.Atlas, id, Looks.Resolve(id, BlockLooks.Follow));
             }
 
             for (int i = 0; i < cells.Length; i++)
@@ -286,7 +286,7 @@ namespace MinerBuilder
                 cell.Frame.color = on ? Ui.Accent : Ui.Control;
                 cell.Name.color = on ? Ui.Dark : Ui.Light;
                 cell.Name.text = looks[index].Name;
-                cell.Icon.Show(worldView.Atlas, looks[index]);
+                cell.Icon.Show(worldView.Atlas, block, looks[index]);
             }
         }
     }

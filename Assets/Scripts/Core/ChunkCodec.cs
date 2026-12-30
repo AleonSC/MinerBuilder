@@ -8,13 +8,13 @@ namespace MinerBuilder
 {
     /// <summary>
     /// Reads and writes one chunk. A chunk starts with a list of the block and look names it uses,
-    /// then stores each block as a position in that list, then the carved blocks and the items in containers.
-    /// All compressed.
+    /// then stores each block as a position in that list, then the carved blocks, the items in containers
+    /// and the pipes that are doing something. All compressed.
     /// </summary>
     public static class ChunkCodec
     {
-        // Version 2 added carved blocks and version 3 added containers.
-        const byte Version = 3;
+        // Version 2 added carved blocks, version 3 containers and version 4 pipes.
+        const byte Version = 4;
         const int BlockCount = Chunk.Size * Chunk.Size * Chunk.Height;
 
         public static void Write(Stream stream, Chunk chunk, BlockLooks looks)
@@ -24,6 +24,7 @@ namespace MinerBuilder
             var cells = new ushort[BlockCount];
             var carved = new List<(int Cell, CarvedBlock Block)>();
             var containers = new List<(int Cell, Inventory Items)>();
+            var pipes = new List<(int Cell, Pipe Pipe)>();
 
             int cell = 0;
             for (int y = 0; y < Chunk.Height; y++)
@@ -42,6 +43,8 @@ namespace MinerBuilder
                 if (block == Blocks.Carved) carved.Add((cell, chunk.GetCarved(x, y, z)));
                 Inventory container = chunk.GetContainer(x, y, z);
                 if (container != null) containers.Add((cell, container));
+                Pipe pipe = chunk.GetPipe(x, y, z);
+                if (pipe != null && !pipe.IsIdle) pipes.Add((cell, pipe));
                 cells[cell++] = index;
             }
 
@@ -70,6 +73,13 @@ namespace MinerBuilder
                     writer.Write(position);
                     writer.Write((byte)items.Size);
                     for (int i = 0; i < items.Size; i++) items[i].Write(writer);
+                }
+
+                writer.Write(pipes.Count);
+                foreach ((int position, Pipe pipe) in pipes)
+                {
+                    writer.Write(position);
+                    pipe.Write(writer);
                 }
             }
         }
@@ -117,6 +127,14 @@ namespace MinerBuilder
                     containers[position] = items;
                 }
 
+                var pipes = new Dictionary<int, Pipe>();
+                int pipeCount = version < 4 ? 0 : reader.ReadInt32();
+                for (int i = 0; i < pipeCount; i++)
+                {
+                    int position = reader.ReadInt32();
+                    pipes[position] = Pipe.Read(reader);
+                }
+
                 int cell = 0;
                 for (int y = 0; y < Chunk.Height; y++)
                 for (int z = 0; z < Chunk.Size; z++)
@@ -135,6 +153,7 @@ namespace MinerBuilder
                         Inventory container = chunk.GetContainer(x, y, z);
                         for (int i = 0; container != null && i < Mathf.Min(stored.Length, container.Size); i++) container.Set(i, stored[i]);
                     }
+                    if (pipes.TryGetValue(cell, out Pipe pipe) && Blocks.Get(chunk[x, y, z]).IsPipe) chunk.SetPipe(x, y, z, pipe);
                     cell++;
                 }
             }

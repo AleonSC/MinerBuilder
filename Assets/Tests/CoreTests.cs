@@ -705,5 +705,164 @@ namespace MinerBuilder.Tests
             world.SetBlock(spot, Blocks.Chest);
             Assert.IsTrue(world.GetContainer(spot)[26].IsEmpty, "a new chest starts empty");
         }
+
+        /// <summary>A chest at x 0, pipes from 1 to 5 that take items out of it, and a chest at 6.</summary>
+        static VoxelWorld PipeLine(out Inventory from, out Inventory to)
+        {
+            VoxelWorld world = FlatWorld();
+            world.SetBlock(new Vector3Int(0, 12, 0), Blocks.Chest);
+            world.SetBlock(new Vector3Int(6, 12, 0), Blocks.Chest);
+            for (int x = 1; x <= 5; x++) world.SetBlock(new Vector3Int(x, 12, 0), Blocks.Pipe);
+            world.TogglePull(new Vector3Int(1, 12, 0), SideToward(Vector3Int.left));
+            from = world.GetContainer(new Vector3Int(0, 12, 0));
+            to = world.GetContainer(new Vector3Int(6, 12, 0));
+            return world;
+        }
+
+        static int SideToward(Vector3Int direction) => System.Array.IndexOf(ChunkMesher.Directions, direction);
+
+        static void Run(VoxelWorld world, float seconds)
+        {
+            for (float t = 0f; t < seconds; t += 0.05f) world.Pipes.Tick(0.05f);
+        }
+
+        static int VoxelsIn(Inventory inventory)
+        {
+            int sum = 0;
+            for (int i = 0; i < inventory.Size; i++) sum += inventory[i].Voxels;
+            return sum;
+        }
+
+        static int VoxelsMoving(VoxelWorld world)
+        {
+            int sum = 0;
+            foreach ((Vector3Int _, PipeItem item) in world.Pipes.Moving) sum += item.Stack.Voxels;
+            return sum;
+        }
+
+        [Test]
+        public void Pipes_CarryEverythingFromOneChestToTheOther()
+        {
+            VoxelWorld world = PipeLine(out Inventory from, out Inventory to);
+            from.Set(3, new ItemStack { Id = Blocks.Sand, Voxels = 5 * CarvedBlock.Volume + 70 });
+            from.Set(9, new ItemStack(Blocks.Log, 2));
+            int total = VoxelsIn(from);
+
+            for (int i = 0; i < 200; i++)
+            {
+                world.Pipes.Tick(0.05f);
+                Assert.AreEqual(total, VoxelsIn(from) + VoxelsIn(to) + VoxelsMoving(world), "nothing is lost or copied");
+            }
+            Assert.AreEqual(0, VoxelsIn(from));
+            Assert.AreEqual(5 * CarvedBlock.Volume + 70, to[0].Voxels);
+            Assert.AreEqual(2, to[1].Count);
+
+            Assert.AreEqual(0, world.Pipes.Moving.Count);
+        }
+
+        [Test]
+        public void Pipes_NeverTakeMoreThanFits()
+        {
+            VoxelWorld world = PipeLine(out Inventory from, out Inventory to);
+            from.Set(0, new ItemStack(Blocks.Sand, 10));
+            for (int i = 0; i < to.Size; i++) to.Set(i, new ItemStack(Blocks.Log, 1));
+            Run(world, 3f);
+            Assert.AreEqual(10, from[0].Count, "no room, so nothing leaves");
+
+            to.Set(4, new ItemStack(Blocks.Sand, Inventory.MaxStack - 3));
+            Run(world, 10f);
+            Assert.AreEqual(7, from[0].Count);
+            Assert.AreEqual(Inventory.MaxStack, to[4].Count);
+            Assert.AreEqual(0, world.Pipes.Moving.Count, "items on the way count as space taken");
+        }
+
+        [Test]
+        public void Pipes_FillTheNearestChestFirstAndFindAnotherWay()
+        {
+            VoxelWorld world = PipeLine(out Inventory from, out Inventory to);
+            // A side branch at 2 leads to a nearer chest with room for one kind only.
+            var branch = new Vector3Int(2, 12, 1);
+            world.SetBlock(branch, Blocks.Chest);
+            Inventory near = world.GetContainer(branch);
+            for (int i = 1; i < near.Size; i++) near.Set(i, new ItemStack(Blocks.Log, 1));
+            from.Set(0, new ItemStack(Blocks.Sand, 2));
+            Run(world, 4f);
+            Assert.AreEqual(2, near[0].Count);
+
+            near.Set(0, new ItemStack(Blocks.Dirt, 1));
+            from.Set(0, new ItemStack(Blocks.Sand, 2));
+            Run(world, 4f);
+            Assert.AreEqual(2, to[0].Count);
+
+            // The chest it was heading for goes away while the item is on its way.
+            near.Set(0, default);
+            from.Set(0, new ItemStack(Blocks.Sand, 1));
+            for (int i = 0; i < 20 && world.Pipes.Moving.Count == 0; i++) world.Pipes.Tick(0.05f);
+            Assert.AreEqual(1, world.Pipes.Moving.Count);
+            world.SetBlock(branch, Blocks.Air);
+            Run(world, 4f);
+            Assert.AreEqual(3, to[0].Count);
+        }
+
+        [Test]
+        public void Pipes_HoldItemsWithNowhereToGo()
+        {
+            VoxelWorld world = PipeLine(out Inventory from, out Inventory to);
+            from.Set(0, new ItemStack(Blocks.Sand, 1));
+            Run(world, 0.6f);
+            world.SetBlock(new Vector3Int(6, 12, 0), Blocks.Air);
+            Run(world, 5f);
+            Assert.AreEqual(1, world.Pipes.Moving.Count);
+            Assert.AreEqual(0, VoxelsIn(from), "it doesn't go back where it came from");
+
+            world.SetBlock(new Vector3Int(6, 12, 0), Blocks.Chest);
+            Run(world, 5f);
+            Assert.AreEqual(1, world.GetContainer(new Vector3Int(6, 12, 0))[0].Count);
+        }
+
+        [Test]
+        public void Pipes_SaveDirectionsAndItems()
+        {
+            VoxelWorld world = PipeLine(out Inventory from, out Inventory _);
+            from.Set(0, new ItemStack { Id = Blocks.Sand, Voxels = 900 });
+            Run(world, 0.5f);
+            Assert.AreEqual(1, world.Pipes.Moving.Count);
+            (Vector3Int position, PipeItem item) = world.Pipes.Moving[0];
+
+            var looks = new BlockLooks();
+            var stream = new MemoryStream();
+            ChunkCodec.Write(stream, world.GetChunk(Vector2Int.zero), looks);
+            stream.Position = 0;
+            var loaded = new VoxelWorld((chunk, coord) =>
+            {
+                if (coord == Vector2Int.zero) ChunkCodec.Read(stream, chunk, looks);
+            });
+            Assert.IsTrue(loaded.PullsFrom(new Vector3Int(1, 12, 0), SideToward(Vector3Int.left)));
+            PipeItem back = loaded.GetPipe(position).Items[0];
+            Assert.AreEqual(900, back.Stack.Voxels);
+            Assert.AreEqual(item.Progress, back.Progress);
+            Run(loaded, 5f);
+            Assert.AreEqual(900, loaded.GetContainer(new Vector3Int(6, 12, 0))[0].Voxels);
+        }
+
+        [Test]
+        public void Pipes_AreThinToTouchAndWhole()
+        {
+            VoxelWorld world = PipeLine(out Inventory _, out Inventory _);
+            var middle = new Vector3Int(3, 12, 0);
+            Assert.IsFalse(VoxelPhysics.Raycast(world, new Vector3(3.5f, 12.9f, -2f), Vector3.forward, 4f, out _), "over the top");
+            Assert.IsTrue(VoxelPhysics.Raycast(world, new Vector3(3.5f, 12.5f, -2f), Vector3.forward, 4f, out VoxelHit hit));
+            Assert.AreEqual(middle, hit.Block);
+            Assert.AreEqual(Blocks.Pipe, hit.Id);
+
+            Assert.IsTrue(VoxelPhysics.Raycast(world, new Vector3(1.1f, 12.5f, -2f), Vector3.forward, 4f, out hit));
+            int end = PipeShapes.EndAt(hit.Voxel - hit.Block * CarvedBlock.Size, world.GetPipeEnds(hit.Block));
+            Assert.AreEqual(SideToward(Vector3Int.left), end);
+            Assert.AreEqual(-1, PipeShapes.EndAt(new Vector3Int(8, 8, 5), world.GetPipeEnds(hit.Block)));
+
+            world.RemoveVoxels(middle * CarvedBlock.Size, 8);
+            Assert.AreEqual(Blocks.Pipe, world.GetBlock(middle), "pipes can't be cut");
+            Assert.AreEqual(0, world.AddVoxels(middle * CarvedBlock.Size, 4, Blocks.Stone, 0, 64));
+        }
     }
 }

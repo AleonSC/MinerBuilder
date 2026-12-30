@@ -14,10 +14,15 @@ namespace MinerBuilder
         /// <summary>Indices into <see cref="Blocks.Textures"/>.</summary>
         public int Top, Side, Bottom;
         public bool Solid = true;
-        /// <summary>Item slots inside. A block with any can't be cut into voxels.</summary>
+        /// <summary>Item slots inside.</summary>
         public int Slots;
+        /// <summary>True for blocks that carry items. Their shape comes from <see cref="PipeShapes"/>.</summary>
+        public bool IsPipe;
 
         public bool Mineable => Solid && Hardness >= 0f;
+        /// <summary>True if it fills its whole space and hides what is behind it.</summary>
+        public bool Opaque => Solid && !IsPipe;
+        public bool CanChisel => Slots == 0 && !IsPipe;
     }
 
     /// <summary>
@@ -37,6 +42,7 @@ namespace MinerBuilder
         public const ushort IronOre = 8;
         public const ushort Bedrock = 9;
         public const ushort Chest = 10;
+        public const ushort Pipe = 11;
         /// <summary>Marks a place that holds a <see cref="CarvedBlock"/>. Never an item.</summary>
         public const ushort Carved = ushort.MaxValue;
 
@@ -61,6 +67,7 @@ namespace MinerBuilder
             Define(IronOre, "Iron Ore", 2.0f, "iron_ore");
             Define(Bedrock, "Bedrock", -1f, "bedrock");
             Define(Chest, "Chest", 0.8f, "chest_side", top: "chest_top", bottom: "chest_top", slots: 27);
+            Define(Pipe, "Pipe", 0.3f, "pipe", isPipe: true);
         }
 
         public static BlockType Get(ushort id) => id == Carved ? carved : types[id];
@@ -74,7 +81,7 @@ namespace MinerBuilder
         }
 
         static void Define(ushort id, string name, float hardness, string side,
-            string top = null, string bottom = null, ushort drop = Air, int slots = 0)
+            string top = null, string bottom = null, ushort drop = Air, int slots = 0, bool isPipe = false)
         {
             if (id != types.Count)
                 throw new System.InvalidOperationException($"Block '{name}' must be defined in id order.");
@@ -86,6 +93,7 @@ namespace MinerBuilder
                 Hardness = hardness,
                 Drop = drop == Air ? id : drop,
                 Slots = slots,
+                IsPipe = isPipe,
                 Side = Texture(side),
                 Top = Texture(top ?? side),
                 Bottom = Texture(bottom ?? side),

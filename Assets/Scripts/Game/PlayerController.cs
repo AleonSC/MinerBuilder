@@ -30,6 +30,9 @@ namespace MinerBuilder
         /// <summary>True while a menu has the mouse.</summary>
         public bool InMenu { get; private set; }
 
+        /// <summary>True while the pause screen is up.</summary>
+        public bool Paused => !HasControl && !InMenu;
+
         /// <summary>The space the player's body takes up.</summary>
         public Bounds Body => new Bounds(transform.position + Vector3.up * (Size.y / 2f), Size);
 

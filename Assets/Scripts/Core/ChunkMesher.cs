@@ -18,6 +18,15 @@ namespace MinerBuilder
             Uvs.Clear();
             Triangles.Clear();
         }
+
+        public void CopyTo(Mesh mesh)
+        {
+            mesh.Clear();
+            mesh.SetVertices(Vertices);
+            mesh.SetNormals(Normals);
+            mesh.SetUVs(0, Uvs);
+            mesh.SetTriangles(Triangles, 0);
+        }
     }
 
     /// <summary>Turns chunk blocks into triangles, skipping faces hidden by a neighbouring block.</summary>
@@ -27,7 +36,7 @@ namespace MinerBuilder
         public const int AtlasTiles = 32;
 
         /// <summary>Up, down, right, left, forward, back. Opposites differ only in the last bit.</summary>
-        internal static readonly Vector3Int[] Directions =
+        public static readonly Vector3Int[] Directions =
         {
             Vector3Int.up, Vector3Int.down,
             new Vector3Int(1, 0, 0), new Vector3Int(-1, 0, 0),
@@ -71,25 +80,43 @@ namespace MinerBuilder
                     ushort neighbour = inside ? chunk[nx, ny, nz] : world.GetBlock(originX + nx, ny, originZ + nz);
                     bool covered = neighbour == Blocks.Carved
                         ? world.GetCarved(new Vector3Int(originX + nx, ny, originZ + nz)).CoversSide(d ^ 1)
-                        : Blocks.Get(neighbour).Solid;
+                        : Blocks.Get(neighbour).Opaque;
                     if (covered) hidden |= 1 << d;
                 }
 
                 var offset = new Vector3(x, y, z);
                 if (id == Blocks.Carved)
                 {
-                    AddCarved(mesh, looks, chunk.GetCarved(x, y, z), offset, hidden);
+                    AddCarved(mesh, looks, null, chunk.GetCarved(x, y, z), offset, hidden);
                     continue;
                 }
 
                 BlockLook look = looks.Resolve(id, chunk.GetLook(x, y, z));
+                if (Blocks.Get(id).IsPipe)
+                {
+                    AddCarved(mesh, looks, look, world.GetPipeFrame(new Vector3Int(originX + x, y, originZ + z)), offset, hidden);
+                    continue;
+                }
+
                 for (int d = 0; d < 6; d++)
                     if ((hidden & (1 << d)) == 0)
                         AddFace(mesh, d, offset + Corners[d][0], Vector2.one, UvRect(Tile(look, d), 0f, 0f, 1f, 1f));
             }
         }
 
-        static void AddCarved(MeshData mesh, BlockLooks looks, CarvedBlock carved, Vector3 offset, int hidden)
+        /// <summary>Adds voxels in the space from 0 to 1, all with the same look.</summary>
+        public static void AddShape(MeshData mesh, CarvedBlock shape, BlockLook look) =>
+            AddCarved(mesh, null, look, shape, Vector3.zero, 0);
+
+        /// <summary>Adds a cube with a block's look, given by its lowest corner.</summary>
+        public static void AddCube(MeshData mesh, Vector3 corner, float size, BlockLook look)
+        {
+            for (int d = 0; d < 6; d++)
+                AddFace(mesh, d, corner + Corners[d][0] * size, Vector2.one * size, UvRect(Tile(look, d), 0f, 0f, 1f, 1f));
+        }
+
+        // Voxels use their own looks unless one is given for all of them.
+        static void AddCarved(MeshData mesh, BlockLooks looks, BlockLook shared, CarvedBlock carved, Vector3 offset, int hidden)
         {
             const float voxel = 1f / CarvedBlock.Size;
             foreach (CarvedBlock.Quad quad in carved.Quads)
@@ -103,7 +130,7 @@ namespace MinerBuilder
                 // The corner sits on the outside of the block. Push it in to this quad's layer.
                 int depth = d % 2 == 0 ? CarvedBlock.Mask - quad.Layer : quad.Layer;
                 Vector3 position = offset + corner + (right * quad.U + up * quad.V - normal * depth) * voxel;
-                Rect uv = UvRect(Tile(looks.Resolve(quad.Id, quad.Look), d),
+                Rect uv = UvRect(Tile(shared ?? looks.Resolve(quad.Id, quad.Look), d),
                     quad.U * voxel, quad.V * voxel, quad.Width * voxel, quad.Height * voxel);
                 AddFace(mesh, d, position, new Vector2(quad.Width, quad.Height) * voxel, uv);
             }
