@@ -1,17 +1,20 @@
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using UnityEngine;
+using CompressionLevel = System.IO.Compression.CompressionLevel;
 
 namespace MinerBuilder
 {
     /// <summary>
     /// Reads and writes one chunk. A chunk starts with a list of the block and look names it uses,
-    /// then stores each block as a position in that list, then the carved blocks. All compressed.
+    /// then stores each block as a position in that list, then the carved blocks and the items in containers.
+    /// All compressed.
     /// </summary>
     public static class ChunkCodec
     {
-        // Version 1 had no carved blocks.
-        const byte Version = 2;
+        // Version 2 added carved blocks and version 3 added containers.
+        const byte Version = 3;
         const int BlockCount = Chunk.Size * Chunk.Size * Chunk.Height;
 
         public static void Write(Stream stream, Chunk chunk, BlockLooks looks)
@@ -20,6 +23,7 @@ namespace MinerBuilder
             var names = new List<(ushort Block, byte Look)>();
             var cells = new ushort[BlockCount];
             var carved = new List<(int Cell, CarvedBlock Block)>();
+            var containers = new List<(int Cell, Inventory Items)>();
 
             int cell = 0;
             for (int y = 0; y < Chunk.Height; y++)
@@ -36,6 +40,8 @@ namespace MinerBuilder
                     names.Add((block, look));
                 }
                 if (block == Blocks.Carved) carved.Add((cell, chunk.GetCarved(x, y, z)));
+                Inventory container = chunk.GetContainer(x, y, z);
+                if (container != null) containers.Add((cell, container));
                 cells[cell++] = index;
             }
 
@@ -56,6 +62,14 @@ namespace MinerBuilder
                 {
                     writer.Write(position);
                     block.Write(writer, looks);
+                }
+
+                writer.Write(containers.Count);
+                foreach ((int position, Inventory items) in containers)
+                {
+                    writer.Write(position);
+                    writer.Write((byte)items.Size);
+                    for (int i = 0; i < items.Size; i++) items[i].Write(writer);
                 }
             }
         }
@@ -93,6 +107,16 @@ namespace MinerBuilder
                     carved[position] = CarvedBlock.Read(reader, looks);
                 }
 
+                var containers = new Dictionary<int, ItemStack[]>();
+                int containerCount = version < 3 ? 0 : reader.ReadInt32();
+                for (int i = 0; i < containerCount; i++)
+                {
+                    int position = reader.ReadInt32();
+                    var items = new ItemStack[reader.ReadByte()];
+                    for (int slot = 0; slot < items.Length; slot++) items[slot] = ItemStack.Read(reader);
+                    containers[position] = items;
+                }
+
                 int cell = 0;
                 for (int y = 0; y < Chunk.Height; y++)
                 for (int z = 0; z < Chunk.Size; z++)
@@ -104,6 +128,12 @@ namespace MinerBuilder
                         (ushort block, byte look) = palette[cells[cell]];
                         chunk[x, y, z] = block;
                         chunk.SetLook(x, y, z, look);
+                    }
+
+                    if (containers.TryGetValue(cell, out ItemStack[] stored))
+                    {
+                        Inventory container = chunk.GetContainer(x, y, z);
+                        for (int i = 0; container != null && i < Mathf.Min(stored.Length, container.Size); i++) container.Set(i, stored[i]);
                     }
                     cell++;
                 }

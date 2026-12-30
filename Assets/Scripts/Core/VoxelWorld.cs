@@ -33,6 +33,7 @@ namespace MinerBuilder
             {
                 chunk = new Chunk();
                 generate(chunk, coord);
+                chunk.ContentsChanged += () => unsaved.Add(coord);
                 chunks.Add(coord, chunk);
             }
             return chunk;
@@ -65,6 +66,10 @@ namespace MinerBuilder
         /// <summary>The voxels at a place, or null if it holds a plain block or air.</summary>
         public CarvedBlock GetCarved(Vector3Int p) => p.y < 0 || p.y >= Chunk.Height ? null
             : GetChunk(ChunkOf(p.x, p.z)).GetCarved(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask);
+
+        /// <summary>The items in a block such as a chest, or null if this block can't hold any.</summary>
+        public Inventory GetContainer(Vector3Int p) => p.y < 0 || p.y >= Chunk.Height ? null
+            : GetChunk(ChunkOf(p.x, p.z)).GetContainer(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask);
 
         /// <summary>Changes the look of a block, or of every voxel of that kind if the block is carved.</summary>
         public void SetLook(Vector3Int p, ushort id, byte look)
@@ -104,11 +109,11 @@ namespace MinerBuilder
                 if (carved.IsSolid(x, y, z)) AddTo(counts, carved.GetBlock(x, y, z), 1);
         }
 
-        /// <summary>Empties a cube of voxels.</summary>
+        /// <summary>Empties a cube of voxels. Does nothing to a block that holds items.</summary>
         public void RemoveVoxels(Vector3Int corner, int size)
         {
             Vector3Int block = BlockOfVoxel(corner);
-            if (block.y < 0 || block.y >= Chunk.Height) return;
+            if (block.y < 0 || block.y >= Chunk.Height || GetContainer(block) != null) return;
             CarvedBlock carved = Carve(block);
             Vector3Int from = corner - block * CarvedBlock.Size;
             for (int y = from.y; y < from.y + size; y++)
@@ -122,7 +127,7 @@ namespace MinerBuilder
         public int AddVoxels(Vector3Int corner, int size, ushort id, byte look, int most)
         {
             Vector3Int block = BlockOfVoxel(corner);
-            if (block.y < 0 || block.y >= Chunk.Height) return 0;
+            if (block.y < 0 || block.y >= Chunk.Height || Blocks.Get(id).Slots > 0) return 0;
             CarvedBlock carved = Carve(block);
             Vector3Int from = corner - block * CarvedBlock.Size;
             int used = 0;

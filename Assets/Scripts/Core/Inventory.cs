@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace MinerBuilder
 {
@@ -23,9 +24,23 @@ namespace MinerBuilder
         /// <summary>Voxels left over after the whole blocks.</summary>
         public int Loose => Voxels % CarvedBlock.Volume;
         public bool IsEmpty => Voxels <= 0;
+
+        public void Write(BinaryWriter writer)
+        {
+            writer.Write(IsEmpty ? "" : Blocks.Get(Id).Name);
+            writer.Write(Voxels);
+        }
+
+        /// <summary>Items whose kind no longer exists come back empty.</summary>
+        public static ItemStack Read(BinaryReader reader)
+        {
+            string name = reader.ReadString();
+            int voxels = reader.ReadInt32();
+            return Blocks.TryFind(name, out ushort id) && id != Blocks.Air ? new ItemStack { Id = id, Voxels = voxels } : default;
+        }
     }
 
-    /// <summary>A row of item slots. The player has one; chests and machines can use it later.</summary>
+    /// <summary>A row of item slots. The player and every chest have one.</summary>
     public sealed class Inventory
     {
         /// <summary>Most whole blocks in one pile.</summary>
@@ -66,6 +81,67 @@ namespace MinerBuilder
             int left = Fill(slots, id, voxels);
             if (left != voxels) Changed?.Invoke();
             return left;
+        }
+
+        /// <summary>Moves up to this many voxels from a slot to wherever they fit in another inventory.</summary>
+        public void MoveTo(int slot, Inventory other, int most)
+        {
+            ItemStack stack = slots[slot];
+            int amount = Math.Min(stack.Voxels, most);
+            if (stack.IsEmpty || other == this) return;
+            int moved = amount - other.AddVoxels(stack.Id, amount);
+            if (moved > 0) TakeVoxels(slot, moved);
+        }
+
+        /// <summary>Joins a pile with another one of its kind. Different kinds, or an empty slot, swap places.</summary>
+        public void DropOnto(int slot, Inventory other, int otherSlot)
+        {
+            if (slots[slot].IsEmpty || (other == this && slot == otherSlot)) return;
+            ItemStack from = slots[slot], to = other.slots[otherSlot];
+            if (!to.IsEmpty && to.Id == from.Id)
+            {
+                int moved = Math.Min(from.Voxels, MaxVoxels - to.Voxels);
+                from.Voxels -= moved;
+                to.Voxels += moved;
+            }
+            else (from, to) = (to, from);
+
+            slots[slot] = from.IsEmpty ? default : from;
+            other.slots[otherSlot] = to;
+            Changed?.Invoke();
+            if (other != this) other.Changed?.Invoke();
+        }
+
+        /// <summary>True if everything in <paramref name="take"/> is here and the result would fit.</summary>
+        public bool CanExchange(IReadOnlyDictionary<ushort, int> take, ItemStack give) => TryExchange(take, give) != null;
+
+        /// <summary>Swaps some items for others. Does all of it or nothing.</summary>
+        public bool Exchange(IReadOnlyDictionary<ushort, int> take, ItemStack give)
+        {
+            ItemStack[] result = TryExchange(take, give);
+            if (result == null) return false;
+            result.CopyTo(slots, 0);
+            Changed?.Invoke();
+            return true;
+        }
+
+        ItemStack[] TryExchange(IReadOnlyDictionary<ushort, int> take, ItemStack give)
+        {
+            var trial = (ItemStack[])slots.Clone();
+            foreach (KeyValuePair<ushort, int> item in take)
+            {
+                int left = item.Value;
+                for (int i = 0; i < trial.Length && left > 0; i++)
+                {
+                    if (trial[i].IsEmpty || trial[i].Id != item.Key) continue;
+                    int taken = Math.Min(left, trial[i].Voxels);
+                    trial[i].Voxels -= taken;
+                    left -= taken;
+                    if (trial[i].IsEmpty) trial[i] = default;
+                }
+                if (left > 0) return null;
+            }
+            return Fill(trial, give.Id, give.Voxels) == 0 ? trial : null;
         }
 
         /// <summary>Takes voxels from a slot, or nothing at all if it holds fewer.</summary>

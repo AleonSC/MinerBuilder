@@ -35,11 +35,7 @@ namespace MinerBuilder
             writer.Write(SelectedSlot);
 
             writer.Write(Items.Length);
-            foreach (ItemStack item in Items)
-            {
-                writer.Write(item.IsEmpty ? "" : Blocks.Get(item.Id).Name);
-                writer.Write(item.Voxels);
-            }
+            foreach (ItemStack item in Items) item.Write(writer);
 
             writer.Write(PlacingLooks.Length);
             for (ushort block = 0; block < PlacingLooks.Length; block++)
@@ -67,10 +63,8 @@ namespace MinerBuilder
 
             for (int i = 0; i < state.Items.Length; i++)
             {
-                string name = reader.ReadString();
-                int amount = reader.ReadInt32();
-                if (Blocks.TryFind(name, out ushort id) && id != Blocks.Air)
-                    state.Items[i] = version == 1 ? new ItemStack(id, amount) : new ItemStack { Id = id, Voxels = amount };
+                state.Items[i] = ItemStack.Read(reader);
+                if (version == 1) state.Items[i].Voxels *= CarvedBlock.Volume;
             }
 
             int lookCount = ReadCount(reader);

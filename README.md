@@ -8,8 +8,9 @@ Open the folder in Unity Hub, open `Assets/Scenes/Game.unity`, press Play.
 |---|---|
 | WASD, Shift, Space | Move, sprint, jump |
 | Hold left mouse | Mine |
-| Right mouse | Place |
+| Right mouse | Place, or open a chest |
 | 1-9 or scroll | Pick a hotbar slot |
+| E | Make things |
 | C | Take out or put away the chisel |
 | R | Change the chisel's size |
 | F | Change how blocks look |
@@ -20,6 +21,15 @@ Open the folder in Unity Hub, open `Assets/Scenes/Game.unity`, press Play.
 Every block is made of 16x16x16 voxels, one per texture pixel. With the chisel out, left mouse cuts voxels and right mouse adds voxels of the block in your hand. It works on cubes 1, 2, 4 or 8 voxels wide.
 
 Cut voxels go into your hotbar, and 4,096 of them make a whole block again. The yellow bar under a slot shows how close you are to the next one. You walk up anything half a block high or lower without jumping.
+
+## Chests
+
+Press E to make a chest from 4 logs. Place it and right-click it to open it. It has 27 slots.
+
+- Click a pile to move it to the other side. Right-click to move one block. Drag to put a pile in a certain slot.
+- Hold Shift to place a block against a chest instead of opening it.
+- Mining a chest takes everything in it along, so it only works if you have room for all of it.
+- Chests can't be chiselled.
 
 ## Block looks
 
@@ -43,8 +53,12 @@ Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, s
 
 **Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG to every style folder with Read/Write enabled and compression off.
 
+**Add a block that holds items:** also pass `slots:` in its `Define` line. Opening, saving and mining it then work like a chest.
+
+**Add something to make:** add a line to `Recipe.All`.
+
 **Add a built-in style:** add its name to `BlockLooks.Styles` and a folder with the same file names.
 
 ## Where later features plug in
 
-- **Chests, machines, pipes:** `Inventory` isn't tied to the player, and `VoxelWorld.BlockChanged` reports every edit.
+- **Machines and pipes:** `VoxelWorld.GetContainer` gives the items in any chest, `Inventory.MoveTo` moves them, and `VoxelWorld.BlockChanged` reports every edit.

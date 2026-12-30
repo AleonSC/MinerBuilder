@@ -625,5 +625,85 @@ namespace MinerBuilder.Tests
             Assert.AreEqual(Blocks.Sand, without.GetCarved(7, 60, 9).GetBlock(4, 5, 6));
             Assert.AreEqual(BlockLooks.Follow, without.GetCarved(7, 60, 9).GetLook(4, 5, 6));
         }
+
+        [Test]
+        public void Inventory_MovesAndRearrangesWithoutLosingAnything()
+        {
+            var a = new Inventory(3);
+            var b = new Inventory(2);
+            a.Set(0, new ItemStack(Blocks.Stone, 990));
+            a.Set(1, new ItemStack(Blocks.Sand, 5));
+            b.Set(0, new ItemStack(Blocks.Stone, 20));
+            b.Set(1, new ItemStack(Blocks.Log, 1));
+
+            a.MoveTo(0, b, int.MaxValue);
+            Assert.AreEqual(11, a[0].Count, "what doesn't fit stays behind");
+            Assert.AreEqual(Inventory.MaxStack, b[0].Count);
+            a.MoveTo(1, b, CarvedBlock.Volume);
+            Assert.AreEqual(5, a[1].Count, "no room at all");
+
+            a.DropOnto(1, b, 1);
+            Assert.AreEqual(Blocks.Log, a[1].Id, "different kinds swap");
+            Assert.AreEqual(5, b[1].Count);
+            b.DropOnto(0, a, 0);
+            Assert.AreEqual(Inventory.MaxStack, a[0].Count, "the same kind joins up");
+            Assert.AreEqual(11, b[0].Count);
+            a.DropOnto(1, a, 2);
+            Assert.IsTrue(a[1].IsEmpty);
+            Assert.AreEqual(Blocks.Log, a[2].Id);
+            a.DropOnto(2, a, 2);
+            Assert.AreEqual(1, a[2].Count);
+        }
+
+        [Test]
+        public void Recipe_TakesAcrossSlotsOrDoesNothing()
+        {
+            Recipe chest = Recipe.All[0];
+            var inventory = new Inventory(2);
+            inventory.Set(0, new ItemStack(Blocks.Log, 3));
+            Assert.IsFalse(inventory.Exchange(chest.Needs, chest.Makes));
+            Assert.AreEqual(3, inventory[0].Count);
+
+            inventory.Set(1, new ItemStack(Blocks.Log, 2));
+            Assert.IsFalse(inventory.CanExchange(chest.Needs, new ItemStack(Blocks.Chest, 1000)), "the result has to fit");
+            Assert.IsTrue(inventory.Exchange(chest.Needs, chest.Makes));
+            Assert.AreEqual(Blocks.Chest, inventory[0].Id);
+            Assert.AreEqual(1, inventory[1].Count);
+        }
+
+        [Test]
+        public void Chest_KeepsItemsThroughLooksAndSavingButNotMining()
+        {
+            VoxelWorld world = FlatWorld();
+            var spot = new Vector3Int(-3, 12, 4);
+            Vector2Int coord = VoxelWorld.ChunkOf(spot.x, spot.z);
+            Assert.IsNull(world.GetContainer(spot));
+            world.SetBlock(spot, Blocks.Chest);
+            world.MarkSaved(coord);
+
+            world.GetContainer(spot).Set(26, new ItemStack { Id = Blocks.Sand, Voxels = 5000 });
+            Assert.AreEqual(1, world.Unsaved.Count, "putting something in a chest has to be saved");
+            world.SetLook(spot, Blocks.Chest, 3);
+            Assert.AreEqual(5000, world.GetContainer(spot)[26].Voxels);
+
+            world.RemoveVoxels(spot * 16, 4);
+            Assert.AreEqual(Blocks.Chest, world.GetBlock(spot), "chests can't be cut");
+            Assert.AreEqual(0, world.AddVoxels((spot + Vector3Int.up) * 16, 4, Blocks.Chest, 0, 64));
+
+            var looks = new BlockLooks();
+            var stream = new MemoryStream();
+            ChunkCodec.Write(stream, world.GetChunk(coord), looks);
+            stream.Position = 0;
+            var loaded = new Chunk();
+            ChunkCodec.Read(stream, loaded, looks);
+            Inventory back = loaded.GetContainer(spot.x & Chunk.Mask, spot.y, spot.z & Chunk.Mask);
+            Assert.AreEqual(Blocks.Sand, back[26].Id);
+            Assert.AreEqual(5000, back[26].Voxels);
+            Assert.IsTrue(back[0].IsEmpty);
+
+            world.SetBlock(spot, Blocks.Air);
+            world.SetBlock(spot, Blocks.Chest);
+            Assert.IsTrue(world.GetContainer(spot)[26].IsEmpty, "a new chest starts empty");
+        }
     }
 }

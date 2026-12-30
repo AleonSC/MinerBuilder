@@ -5,7 +5,7 @@ using UnityEngine.InputSystem.UI;
 
 namespace MinerBuilder
 {
-    /// <summary>Colours and small builders shared by the HUD and the look menu.</summary>
+    /// <summary>Colours and small builders shared by the HUD and the menus.</summary>
     public static class Ui
     {
         public static readonly Color Panel = new Color32(0x1E, 0x24, 0x2C, 0xB4);
@@ -63,6 +63,14 @@ namespace MinerBuilder
             text.fontSize = fontSize;
             text.alignment = alignment;
             text.color = Light;
+            return text;
+        }
+
+        /// <summary>Text with a shadow, so it stays readable over the world.</summary>
+        public static UnityEngine.UI.Text AddShadowText(string label, Transform parent, Vector2 anchor, Vector2 position, Vector2 size, int fontSize, TextAnchor alignment)
+        {
+            UnityEngine.UI.Text text = AddText(label, parent, anchor, position, size, fontSize, alignment);
+            text.gameObject.AddComponent<UnityEngine.UI.Shadow>().effectDistance = new Vector2(2f, -2f);
             return text;
         }
 

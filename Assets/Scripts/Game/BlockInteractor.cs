@@ -33,13 +33,15 @@ namespace MinerBuilder
 
         /// <summary>Raised when the look for placed blocks changes.</summary>
         public event System.Action PlacingLookChanged;
+        /// <summary>Raised with its position when the player opens a chest.</summary>
+        public event System.Action<Vector3Int> ContainerOpened;
 
         public Inventory Inventory { get; } = new Inventory(HotbarSize);
         public int SelectedSlot { get; private set; }
         /// <summary>How far the current block is mined, from 0 to 1.</summary>
         public float MiningProgress { get; private set; }
-        /// <summary>True while mining is refused because the drop has nowhere to go.</summary>
-        public bool InventoryFull { get; private set; }
+        /// <summary>Why the last use of the mouse did nothing, for the player to read. Otherwise empty.</summary>
+        public string Refusal { get; private set; } = "";
         /// <summary>True while the mouse cuts and adds voxels instead of whole blocks.</summary>
         public bool Chiselling { get; private set; }
         /// <summary>Width in voxels of the cube the chisel cuts.</summary>
@@ -82,12 +84,15 @@ namespace MinerBuilder
             outline.gameObject.SetActive(aiming);
             if (aiming) ShowOutline();
 
-            if (!aiming || !mouse.leftButton.isPressed) InventoryFull = false;
+            if (!aiming || !(mouse.leftButton.isPressed || mouse.rightButton.isPressed)) Refusal = "";
             Mine(aiming && !Chiselling && mouse.leftButton.isPressed);
             if (!aiming) return;
             if (!Chiselling)
             {
-                if (Used(mouse.rightButton)) Place();
+                // Shift builds against a chest instead of opening it.
+                if (mouse.rightButton.wasPressedThisFrame && !keyboard.leftShiftKey.isPressed && Blocks.Get(hit.Id).Slots > 0)
+                    ContainerOpened?.Invoke(hit.Block);
+                else if (Used(mouse.rightButton)) Place();
                 return;
             }
             if (Used(mouse.leftButton)) Cut();
@@ -172,6 +177,11 @@ namespace MinerBuilder
         {
             ItemStack held = Inventory[SelectedSlot];
             Vector3Int corner = ChiselCorner(hit.Voxel + hit.Normal);
+            if (Blocks.Get(held.Id).Slots > 0)
+            {
+                Refusal = CantChisel(held.Id);
+                return;
+            }
             if (held.IsEmpty || VoxelPhysics.Overlaps(player.Body, ToWorld(corner), ToWorld(ChiselSize))) return;
             int used = worldView.World.AddVoxels(corner, ChiselSize, held.Id, placingLooks[held.Id], held.Voxels);
             if (used > 0) Inventory.TakeVoxels(SelectedSlot, used);
@@ -182,18 +192,43 @@ namespace MinerBuilder
         {
             counts.Clear();
             drops.Clear();
-            InventoryFull = false;
+            Refusal = "";
             worldView.World.CountVoxels(corner, size, counts);
+
+            Inventory contents = worldView.World.GetContainer(VoxelWorld.BlockOfVoxel(corner));
+            if (contents != null && size < CarvedBlock.Size)
+            {
+                Refusal = CantChisel(worldView.World.GetBlock(VoxelWorld.BlockOfVoxel(corner)));
+                return false;
+            }
+
             foreach (KeyValuePair<ushort, int> count in counts)
             {
                 BlockType block = Blocks.Get(count.Key);
                 if (!block.Mineable) return false;
-                drops.TryGetValue(block.Drop, out int before);
-                drops[block.Drop] = before + count.Value;
+                AddDrop(block.Drop, count.Value);
             }
-            InventoryFull = !Inventory.HasRoomFor(drops);
-            return !InventoryFull;
+
+            bool holdsItems = false;
+            for (int i = 0; contents != null && i < contents.Size; i++)
+            {
+                if (contents[i].IsEmpty) continue;
+                AddDrop(contents[i].Id, contents[i].Voxels);
+                holdsItems = true;
+            }
+
+            if (Inventory.HasRoomFor(drops)) return true;
+            Refusal = holdsItems ? "No room for what's inside" : "Inventory full";
+            return false;
         }
+
+        void AddDrop(ushort id, int voxels)
+        {
+            drops.TryGetValue(id, out int before);
+            drops[id] = before + voxels;
+        }
+
+        static string CantChisel(ushort id) => $"{Blocks.Get(id).Name} can't be chiselled";
 
         void Collect()
         {

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace MinerBuilder
@@ -13,6 +14,10 @@ namespace MinerBuilder
         readonly ushort[] blocks = new ushort[Size * Size * Height];
         readonly byte[] looks = new byte[Size * Size * Height];
         readonly Dictionary<int, CarvedBlock> carved = new Dictionary<int, CarvedBlock>();
+        readonly Dictionary<int, Inventory> containers = new Dictionary<int, Inventory>();
+
+        /// <summary>Raised when the items in any container change.</summary>
+        public event Action ContentsChanged;
 
         public ushort this[int x, int y, int z]
         {
@@ -21,6 +26,8 @@ namespace MinerBuilder
             {
                 int index = Index(x, y, z);
                 if (blocks[index] == Blocks.Carved) carved.Remove(index);
+                // Setting the same block again, to change its look, keeps what is inside.
+                if (blocks[index] != value) containers.Remove(index);
                 blocks[index] = value;
             }
         }
@@ -44,6 +51,20 @@ namespace MinerBuilder
             this[x, y, z] = Blocks.Carved;
             SetLook(x, y, z, BlockLooks.Follow);
             carved[Index(x, y, z)] = block;
+        }
+
+        /// <summary>The items in a block such as a chest, or null if this block can't hold any.</summary>
+        public Inventory GetContainer(int x, int y, int z)
+        {
+            int index = Index(x, y, z);
+            if (containers.TryGetValue(index, out Inventory container)) return container;
+            int slots = Blocks.Get(blocks[index]).Slots;
+            if (slots == 0) return null;
+
+            container = new Inventory(slots);
+            container.Changed += () => ContentsChanged?.Invoke();
+            containers.Add(index, container);
+            return container;
         }
 
         static int Index(int x, int y, int z) => (y << (Bits * 2)) | (z << Bits) | x;

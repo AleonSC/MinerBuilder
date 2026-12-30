@@ -51,8 +51,8 @@ namespace MinerBuilder
             Transform root = screen.transform;
 
             Ui.AddText("Title", root, Ui.Center, new Vector2(0f, 370f), new Vector2(900f, 70f), 48, TextAnchor.MiddleCenter).text = "Click to play";
-            Ui.AddText("Controls", root, Ui.Center, new Vector2(0f, 220f), new Vector2(1000f, 200f), 28, TextAnchor.MiddleCenter).text =
-                "WASD move   Shift sprint   Space jump\nHold left mouse to mine   Right mouse to place\n1-9 or scroll to pick a block   C to chisel voxels\nF to change how blocks look   Esc to free the mouse";
+            Ui.AddText("Controls", root, Ui.Center, new Vector2(0f, 220f), new Vector2(1200f, 200f), 28, TextAnchor.MiddleCenter).text =
+                "WASD move   Shift sprint   Space jump\nHold left mouse to mine   Right mouse to place or open a chest\n1-9 or scroll to pick a block   C to chisel voxels   E to make things\nF to change how blocks look   Esc to free the mouse";
 
             UnityEngine.UI.Image panel = Ui.AddImage("Worlds", root, Ui.Center, new Vector2(0f, -145f), new Vector2(560f, 450f), Ui.SolidPanel);
             panel.raycastTarget = true;
