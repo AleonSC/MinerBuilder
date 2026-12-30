@@ -1,0 +1,9 @@
+{
+    "name": "MinerBuilder",
+    "rootNamespace": "MinerBuilder",
+    "references": [
+        "Unity.InputSystem",
+        "UnityEngine.UI"
+    ],
+    "autoReferenced": true
+}

@@ -1,0 +1,87 @@
+using System.Collections.Generic;
+
+namespace MinerBuilder
+{
+    /// <summary>What a kind of block is. One shared instance per kind.</summary>
+    public sealed class BlockType
+    {
+        public ushort Id;
+        public string Name;
+        /// <summary>Seconds to mine. Negative means it can't be mined.</summary>
+        public float Hardness;
+        /// <summary>Block id that goes into the inventory when mined.</summary>
+        public ushort Drop;
+        /// <summary>Tile indices into <see cref="Blocks.Textures"/>.</summary>
+        public int Top, Side, Bottom;
+        public bool Solid = true;
+
+        public bool Mineable => Solid && Hardness >= 0f;
+    }
+
+    /// <summary>
+    /// Every block in the game. To add one: add an id, add a Define line, and drop a 16x16 PNG
+    /// with the texture's name into Assets/Resources/Blocks.
+    /// </summary>
+    public static class Blocks
+    {
+        public const ushort Air = 0;
+        public const ushort Grass = 1;
+        public const ushort Dirt = 2;
+        public const ushort Stone = 3;
+        public const ushort Sand = 4;
+        public const ushort Log = 5;
+        public const ushort Leaves = 6;
+        public const ushort CoalOre = 7;
+        public const ushort IronOre = 8;
+        public const ushort Bedrock = 9;
+
+        static readonly List<BlockType> types = new List<BlockType>();
+        static readonly List<string> textures = new List<string>();
+
+        /// <summary>Texture names, in atlas tile order.</summary>
+        public static IReadOnlyList<string> Textures => textures;
+        public static int Count => types.Count;
+
+        static Blocks()
+        {
+            types.Add(new BlockType { Id = Air, Name = "Air", Solid = false });
+            Define(Grass, "Grass", 0.5f, "grass_side", top: "grass_top", bottom: "dirt", drop: Dirt);
+            Define(Dirt, "Dirt", 0.5f, "dirt");
+            Define(Stone, "Stone", 1.2f, "stone");
+            Define(Sand, "Sand", 0.4f, "sand");
+            Define(Log, "Log", 0.9f, "log_side", top: "log_top", bottom: "log_top");
+            Define(Leaves, "Leaves", 0.2f, "leaves");
+            Define(CoalOre, "Coal Ore", 1.6f, "coal_ore");
+            Define(IronOre, "Iron Ore", 2.0f, "iron_ore");
+            Define(Bedrock, "Bedrock", -1f, "bedrock");
+        }
+
+        public static BlockType Get(ushort id) => types[id];
+
+        static void Define(ushort id, string name, float hardness, string side,
+            string top = null, string bottom = null, ushort drop = Air)
+        {
+            if (id != types.Count)
+                throw new System.InvalidOperationException($"Block '{name}' must be defined in id order.");
+
+            types.Add(new BlockType
+            {
+                Id = id,
+                Name = name,
+                Hardness = hardness,
+                Drop = drop == Air ? id : drop,
+                Side = Tile(side),
+                Top = Tile(top ?? side),
+                Bottom = Tile(bottom ?? side),
+            });
+        }
+
+        static int Tile(string texture)
+        {
+            int index = textures.IndexOf(texture);
+            if (index >= 0) return index;
+            textures.Add(texture);
+            return textures.Count - 1;
+        }
+    }
+}
