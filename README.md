@@ -152,6 +152,8 @@ Each world is a folder in `Worlds`, next to `Looks`. Copy it to back it up or re
 
 Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, saved blocks with the old name load as air.
 
+Worlds are 384 blocks tall: 128 to 150 blocks of ground down to bedrock, and over 230 to build up. Worlds from when the limit was 64 get the extra depth and height the first time you open them, with everything you built still in place.
+
 ## Layout
 
 - `Assets/Scripts/Core`: world data, terrain, meshing, collision, inventory, crafting, drops. No scene objects, covered by `Assets/Tests`.
