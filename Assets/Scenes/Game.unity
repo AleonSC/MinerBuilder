@@ -873,6 +873,7 @@ MonoBehaviour:
   worldView: {fileID: 600000002}
   player: {fileID: 700000003}
   interactor: {fileID: 700000004}
+  heldItem: {fileID: 1500000002}
   crackMaterial: {fileID: 2100000, guid: ab4a4a4853216f2a4cda90a1361b21b1, type: 2}
 --- !u!1 &1500000000
 GameObject:

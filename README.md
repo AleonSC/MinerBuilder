@@ -163,7 +163,7 @@ Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, s
 - `Assets/Scripts/Core`: world data, terrain, meshing, collision, inventory, crafting, drops. No scene objects, covered by `Assets/Tests`.
 - `Assets/Scripts/Game`: the components in the scene (world, player, mining and placing, breaking effects, screens).
 - `Assets/Resources/Blocks`: one folder per built-in style, each with one 16x16 PNG per block texture.
-- `Assets/Resources/Items`: one 16x16 PNG per item that isn't a block.
+- `Assets/Resources/Items`: one 16x16 PNG per item that isn't a block, and `hand.png` for the player's arm.
 - `Assets/Resources/Sounds`: every sound as a WAV file.
 
 **Change a sound:** replace its file. Files that only differ in the number at the end are variations, and the game picks one at random. Add another number for more variety.
