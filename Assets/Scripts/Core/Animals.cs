@@ -163,7 +163,7 @@ namespace MinerBuilder
             int x = Mathf.FloorToInt(near.x), z = Mathf.FloorToInt(near.z);
             if (!world.IsLoaded(VoxelWorld.ChunkOf(x, z))) return false;
             int y = world.SurfaceY(x, z);
-            while (world.IsWater(new Vector3Int(x, y, z))) y++;
+            while (world.IsLiquid(new Vector3Int(x, y, z))) y++;
             ground = world.GetBlock(x, y - 1, z);
             spot.y = Blocks.Get(ground).IsLiquid ? y - 1 + ChunkMesher.WaterHeight : y + 0.01f;
             return true;
@@ -303,7 +303,7 @@ namespace MinerBuilder
             for (int down = 0; down <= MaxDrop; down++)
             {
                 Vector3Int below = cell + Vector3Int.down * down;
-                if (world.IsWater(below)) return kind.Way == AnimalWay.Swims;
+                if (world.IsLiquid(below)) return kind.Way == AnimalWay.Swims && world.IsWater(below);
                 if (IsSolid(below)) return true;
             }
             return false;
@@ -450,7 +450,7 @@ namespace MinerBuilder
         {
             Vector3Int cell = Vector3Int.FloorToInt(animal.Position);
             for (int down = 0; down < 8; down++, cell.y--)
-                if (IsSolid(cell) || world.IsWater(cell)) return animal.Position.y - cell.y - 1f;
+                if (IsSolid(cell) || world.IsLiquid(cell)) return animal.Position.y - cell.y - 1f;
             return 8f;
         }
 

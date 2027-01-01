@@ -9,7 +9,7 @@ namespace MinerBuilder
     /// <summary>
     /// Large regions, each with landforms of its own: meadows with cliffs and stone arches, blossom valleys full of
     /// rock pillars, autumn forests split by gorges, sharp peaks and red canyons. Every world starts in a meadow
-    /// with the other four around it.
+    /// with the other four around it. There can be caves and old mines below.
     /// </summary>
     public sealed class Landscape : LandGenerator
     {
@@ -82,6 +82,9 @@ namespace MinerBuilder
             public Region Region;
         }
 
+        // Both null if the ground is solid.
+        readonly Caves caves;
+        readonly Mineshafts mines;
         readonly Region[] order = { Region.Meadow, Region.Blossom, Region.Autumn, Region.Peaks, Region.Canyon };
         readonly Column[] map = new Column[MapSize * MapSize];
         readonly List<Tree> trees = new List<Tree>();
@@ -91,8 +94,13 @@ namespace MinerBuilder
         readonly float[] distances = new float[9];
         readonly float[] weights = new float[RegionCount];
 
-        public Landscape(int seed) : base(seed)
+        public Landscape(int seed, bool hollow) : base(seed)
         {
+            if (hollow)
+            {
+                caves = new Caves(seed);
+                mines = new Mineshafts(seed, GroundAt);
+            }
             // The meadow stays first, so that is where the player starts.
             for (int i = RegionCount - 1; i > 1; i--)
             {
@@ -104,6 +112,9 @@ namespace MinerBuilder
         /// <summary>The region a column belongs to.</summary>
         public Region RegionAt(int x, int z) => ColumnAt(x, z).Region;
 
+        /// <summary>The old mines in this land, or null if it has none.</summary>
+        public Mineshafts Mines => mines;
+
         public override void Generate(Chunk chunk, Vector2Int coord)
         {
             int originX = coord.x * Chunk.Size;
@@ -114,11 +125,19 @@ namespace MinerBuilder
             for (int x = 0; x < MapSize; x++)
                 map[z * MapSize + x] = ColumnAt(originX + x - Margin, originZ + z - Margin);
 
+            mines?.Find(originX, originZ);
             FindArches(originX, originZ);
             FindTrees(originX, originZ);
+            if (caves != null)
+            {
+                int top = 0;
+                foreach (Column column in map) top = Mathf.Max(top, Lift + column.Ground);
+                caves.Fill(originX, originZ, top);
+            }
             for (int z = 0; z < Chunk.Size; z++)
             for (int x = 0; x < Chunk.Size; x++)
                 FillColumn(chunk, x, z, originX + x, originZ + z);
+            mines?.Build(chunk, originX, originZ);
             foreach (Tree tree in trees) PlaceTree(chunk, tree);
         }
 
@@ -434,6 +453,7 @@ namespace MinerBuilder
             for (int y = column.Base + 1; y <= column.Water; y++)
                 if (!solid[y]) chunk[x, Lift + y, z] = Blocks.Water;
 
+            int roof = caves == null ? 0 : CaveRoof(column, wx, wz);
             int depth = 0;
             for (int y = highest; y > 0; y--)
             {
@@ -442,16 +462,49 @@ namespace MinerBuilder
                     depth = 0;
                     continue;
                 }
+                // Cave floors stay bare, so this still counts as part of the ground above it.
+                depth++;
+                if (Lift + y <= roof && caves[x, Lift + y, z] != Caves.Place.Rock) continue;
                 bool rock = column.Region == Region.Canyon && y > column.Base;
                 // Arches are bare rock with a thin cover.
                 int cover = y > column.Ground ? Mathf.Min(soil, 1) : soil;
-                if (depth < cover && !rock) chunk[x, Lift + y, z] = depth > 0 ? below : y > column.Ground ? archTop : top;
+                if (depth <= cover && !rock) chunk[x, Lift + y, z] = depth > 1 ? below : y > column.Ground ? archTop : top;
                 else if (rock || column.Region == Region.Canyon && y > CanyonFloor - 8) chunk[x, Lift + y, z] = Layers[(y + bend) % Layers.Length];
                 else chunk[x, Lift + y, z] = Underground(wx, Lift + y, wz);
-                depth++;
             }
-            for (int y = Lift; y > 0; y--) chunk[x, y, z] = Underground(wx, y, wz);
+            for (int y = Lift; y > 0; y--)
+            {
+                Caves.Place place = y <= roof ? caves[x, y, z] : Caves.Place.Rock;
+                if (place != Caves.Place.Open) chunk[x, y, z] = place == Caves.Place.Lava ? Blocks.Lava : Underground(wx, y, wz);
+            }
             chunk[x, 0, z] = Blocks.Bedrock;
+        }
+
+        // Caves
+
+        /// <summary>Y of the highest block in a column that a cave may take away.</summary>
+        int CaveRoof(in Column column, int x, int z)
+        {
+            // Lakes and rivers keep their bed and their banks.
+            if (column.Offshore > -6f) return Lift + column.Base - 6;
+            // Nothing digs through rocks that stand on a narrow foot, or through bridges.
+            if (column.Region == Region.Blossom || column.Region == Region.Autumn && column.Bridge < 10f) return Lift + column.Base - 5;
+            // The surface is open in some areas only, and never where the player starts. Cliffs can have caves in their side anywhere.
+            bool open = x * x + z * z > 30 * 30 && Noise(x / 45f, z / 45f, 109) > 0.6f;
+            return Lift + column.Ground - (open ? 0 : 5);
+        }
+
+        /// <summary>True if a cave took away the ground a tree would stand on.</summary>
+        bool IsUndermined(in Column column, int x, int z)
+        {
+            int ground = Lift + column.Ground;
+            return caves != null && CaveRoof(column, x, z) >= ground && caves.IsOpen(x, ground, z);
+        }
+
+        Mineshafts.Ground GroundAt(int x, int z)
+        {
+            Column column = ColumnAt(x, z);
+            return new Mineshafts.Ground { Y = Lift + column.Ground, NearWater = column.Offshore > -5f };
         }
 
         // Arches
@@ -558,6 +611,7 @@ namespace MinerBuilder
 
                 Column column = Map(x, z);
                 if (Random01(cx, 0, cz, 56) >= TreeChance(column, wx, wz) || IsCliff(x, z) || IsUnderArch(wx, wz) || column.Ground < column.Water) continue;
+                if (IsUndermined(column, wx, wz) || mines != null && mines.IsAtEntrance(wx, wz)) continue;
                 trees.Add(new Tree { X = x, Y = column.Ground + 1, Z = z, WorldX = wx, WorldZ = wz, Region = column.Region });
             }
         }

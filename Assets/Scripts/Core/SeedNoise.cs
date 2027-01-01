@@ -24,6 +24,23 @@ namespace MinerBuilder
             return Mathf.Lerp(near, far, tz);
         }
 
+        /// <summary>Smooth noise from 0 to 1 that also changes with height.</summary>
+        public float Smooth(float x, float y, float z, int salt)
+        {
+            int x0 = Mathf.FloorToInt(x), y0 = Mathf.FloorToInt(y), z0 = Mathf.FloorToInt(z);
+            float tx = x - x0, ty = y - y0, tz = z - z0;
+            tx = tx * tx * (3f - 2f * tx);
+            ty = ty * ty * (3f - 2f * ty);
+            tz = tz * tz * (3f - 2f * tz);
+            float low = Mathf.Lerp(
+                Mathf.Lerp(Random01(x0, y0, z0, salt), Random01(x0 + 1, y0, z0, salt), tx),
+                Mathf.Lerp(Random01(x0, y0, z0 + 1, salt), Random01(x0 + 1, y0, z0 + 1, salt), tx), tz);
+            float high = Mathf.Lerp(
+                Mathf.Lerp(Random01(x0, y0 + 1, z0, salt), Random01(x0 + 1, y0 + 1, z0, salt), tx),
+                Mathf.Lerp(Random01(x0, y0 + 1, z0 + 1, salt), Random01(x0 + 1, y0 + 1, z0 + 1, salt), tx), tz);
+            return Mathf.Lerp(low, high, ty);
+        }
+
         /// <summary>A fixed random number from 0 up to 1 for each position.</summary>
         public float Random01(int x, int y, int z, int salt)
         {

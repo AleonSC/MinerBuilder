@@ -23,7 +23,7 @@ namespace MinerBuilder
         float headDrop;
         int controlFrame;
         bool grounded, pushing;
-        UnderwaterView underwater;
+        AirView air;
 
         /// <summary>Raised with the speed of the fall when the player comes down.</summary>
         public event System.Action<float> Landed;
@@ -46,7 +46,7 @@ namespace MinerBuilder
         void Start()
         {
             headRest = head.localPosition;
-            underwater = new UnderwaterView(head.GetComponent<Camera>());
+            air = new AirView(head.GetComponent<Camera>());
             WorldState state = worldView.State;
             if (state.HasPlayer)
             {
@@ -109,7 +109,7 @@ namespace MinerBuilder
                 Walk(active ? keyboard : null);
             }
             // Also while paused, so the fog follows its slider.
-            underwater.Show(VoxelPhysics.IsUnderwater(worldView.World, head.position));
+            air.Show(worldView.World, head.position, Time.unscaledDeltaTime);
         }
 
         void SetControl(bool value)
@@ -133,7 +133,8 @@ namespace MinerBuilder
             // A long hitch must not turn into one huge step.
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
             Vector3 velocity = Vector3.zero;
-            float depth = VoxelPhysics.WaterDepth(worldView.World, Body);
+            float lava = VoxelPhysics.LavaDepth(worldView.World, Body);
+            float depth = Mathf.Max(lava, VoxelPhysics.WaterDepth(worldView.World, Body));
             bool swimming = Swimming.IsSwimming(depth);
             bool up = keyboard != null && keyboard.spaceKey.isPressed;
 
@@ -143,6 +144,7 @@ namespace MinerBuilder
                 float forward = Axis(keyboard.wKey.isPressed, keyboard.sKey.isPressed);
                 float speed = keyboard.leftShiftKey.isPressed ? sprintSpeed : walkSpeed;
                 if (swimming) speed *= Swimming.Slowdown;
+                if (lava > 0f) speed *= Swimming.LavaSlowdown;
                 velocity = transform.rotation * Vector3.ClampMagnitude(new Vector3(side, 0f, forward), 1f) * speed;
             }
 

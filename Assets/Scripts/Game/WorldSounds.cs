@@ -46,6 +46,7 @@ namespace MinerBuilder
             player.Landed += OnLanded;
             worldView.World.Drops.PickedUp += OnPickedUp;
             worldView.World.Drops.Splashed += OnSplashed;
+            worldView.World.Drops.Burned += OnBurned;
         }
 
         void OnDestroy()
@@ -53,6 +54,7 @@ namespace MinerBuilder
             player.Landed -= OnLanded;
             worldView.World.Drops.PickedUp -= OnPickedUp;
             worldView.World.Drops.Splashed -= OnSplashed;
+            worldView.World.Drops.Burned -= OnBurned;
             AudioListener.pause = false;
         }
 
@@ -105,6 +107,8 @@ namespace MinerBuilder
         void OnPickedUp() => Sounds.Play("pickup");
 
         void OnSplashed(Vector3 position) => Sounds.PlayAt("water_splash", position, 0.35f, 1.5f);
+
+        void OnBurned(Vector3 position) => Sounds.PlayAt("lava_burn", position, 0.7f);
 
         void RunMachines()
         {

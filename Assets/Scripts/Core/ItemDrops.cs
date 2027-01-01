@@ -21,7 +21,7 @@ namespace MinerBuilder
 
     /// <summary>
     /// Everything lying on the ground. Drops fall, join up with others of their kind, and fly to the
-    /// player when close. They stay until someone picks them up.
+    /// player when close. They stay until someone picks them up, unless they end up in lava.
     /// </summary>
     public sealed class ItemDrops
     {
@@ -48,6 +48,9 @@ namespace MinerBuilder
         /// <summary>Raised with its position when something falls into water.</summary>
         public event System.Action<Vector3> Splashed;
 
+        /// <summary>Raised with its position when lava burns something.</summary>
+        public event System.Action<Vector3> Burned;
+
         internal ItemDrops(VoxelWorld world)
         {
             this.world = world;
@@ -67,6 +70,13 @@ namespace MinerBuilder
                 ItemDrop drop = all[i];
                 Vector3 away = drop.Position - player.center;
                 if (away.x * away.x + away.z * away.z > ActiveDistance * ActiveDistance) continue;
+
+                if (VoxelPhysics.LavaDepth(world, drop.Box) > 0f)
+                {
+                    all.RemoveAt(i);
+                    Burned?.Invoke(drop.Position);
+                    continue;
+                }
 
                 drop.Age += seconds;
                 drop.Wait -= seconds;
