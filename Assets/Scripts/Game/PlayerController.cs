@@ -103,9 +103,12 @@ namespace MinerBuilder
                 active = false;
             }
             // Nothing moves while the game is paused, not even a fall.
-            if (Paused) return;
-            if (active) Look(mouse.delta.ReadValue());
-            Walk(active ? keyboard : null);
+            if (!Paused)
+            {
+                if (active) Look(mouse.delta.ReadValue());
+                Walk(active ? keyboard : null);
+            }
+            // Also while paused, so the fog follows its slider.
             underwater.Show(VoxelPhysics.IsUnderwater(worldView.World, head.position));
         }
 

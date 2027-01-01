@@ -183,6 +183,10 @@ Steps, mining and placing sound like the material: stone, wood, soil, sand, leav
 
 The volume slider is in the main menu and the pause menu.
 
+## Fog
+
+The **Fog distance** slider in the pause menu sets how far you can see, from 32 to 248 blocks. It starts at 136. Land is loaded as far as the fog reaches, so a shorter distance runs faster and a longer one needs a faster computer. After you raise it, the new land takes a few seconds to appear.
+
 ## Worlds
 
 Click Play in the main menu to open, make or delete a world. To switch worlds while playing, press Esc and choose **Save and quit to main menu**.

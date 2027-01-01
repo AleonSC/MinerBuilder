@@ -22,6 +22,18 @@ namespace MinerBuilder.Tests
             new Bounds(new Vector3(x, y + 0.9f, z), new Vector3(0.6f, 1.8f, 0.6f));
 
         [Test]
+        public void Fog_EndsBeforeTheLoadedLandDoes()
+        {
+            Assert.AreEqual(9, FogSetting.ChunksFor(FogSetting.Default));
+            for (float end = FogSetting.Nearest; end <= FogSetting.Furthest; end++)
+            {
+                int land = FogSetting.ChunksFor(end) * Chunk.Size;
+                Assert.Greater(land, end);
+                Assert.LessOrEqual(land, end + 2 * Chunk.Size);
+            }
+        }
+
+        [Test]
         public void SetBlock_WorksAtNegativePositions()
         {
             VoxelWorld world = FlatWorld();
