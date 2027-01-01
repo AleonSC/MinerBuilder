@@ -12,8 +12,10 @@ namespace MinerBuilder
         public const byte Regions = 2;
         /// <summary>The same land with caves, mineshafts and lava in it.</summary>
         public const byte HollowRegions = 3;
+        /// <summary>The same again with bigger mines, and some that can only be dug into.</summary>
+        public const byte SprawlingMines = 4;
         /// <summary>What new worlds get. Worlds remember theirs, because only changed chunks are saved.</summary>
-        public const byte Latest = HollowRegions;
+        public const byte Latest = SprawlingMines;
 
         const int IronLevel = TerrainGenerator.AddedDepth + 20;
 
@@ -25,7 +27,7 @@ namespace MinerBuilder
         }
 
         public static LandGenerator Create(byte land, int seed, IReadOnlyList<Biome> biomes) =>
-            land == Biomes ? (LandGenerator)new TerrainGenerator(seed, biomes) : new Landscape(seed, hollow: land >= HollowRegions);
+            land == Biomes ? (LandGenerator)new TerrainGenerator(seed, biomes) : new Landscape(seed, land);
 
         public abstract void Generate(Chunk chunk, Vector2Int coord);
 

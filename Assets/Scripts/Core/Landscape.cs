@@ -94,12 +94,13 @@ namespace MinerBuilder
         readonly float[] distances = new float[9];
         readonly float[] weights = new float[RegionCount];
 
-        public Landscape(int seed, bool hollow) : base(seed)
+        /// <param name="land">Which land of <see cref="LandGenerator"/> this is. Older ones have less below the ground.</param>
+        public Landscape(int seed, byte land = Latest) : base(seed)
         {
-            if (hollow)
+            if (land >= HollowRegions)
             {
                 caves = new Caves(seed);
-                mines = new Mineshafts(seed, GroundAt);
+                mines = new Mineshafts(seed, land >= SprawlingMines, GroundAt);
             }
             // The meadow stays first, so that is where the player starts.
             for (int i = RegionCount - 1; i > 1; i--)

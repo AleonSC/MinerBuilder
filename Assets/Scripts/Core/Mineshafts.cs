@@ -4,20 +4,28 @@ using UnityEngine;
 namespace MinerBuilder
 {
     /// <summary>
-    /// Old mines: stairs down from the surface to a room, and passages branching off from there, held up by wooden
-    /// frames. Some of the dead ends have a chest.
+    /// Old mines: a room, and passages branching off from there, held up by wooden frames. Some of the dead ends
+    /// have a chest. One kind has stairs up to the surface. The other is far below with solid rock all around it,
+    /// so the only way in is to dig.
     /// </summary>
     public sealed class Mineshafts
     {
-        /// <summary>There is one mine at most in each square this big.</summary>
-        public const int Cell = 160;
-        // How far a mine gets from its middle.
-        const int Reach = 72;
+        // There is one mine of each kind at most in each square this big. Worlds from before mines sprawled have smaller ones.
+        const int Cell = 208, OldCell = 160;
+        // How far a mine gets from its middle in those older worlds. Now they fill their square, up to its edge.
+        const int OldReach = 72;
+        const int Edge = 5;
         // A mine's trees have to stay this far from a chunk to matter to it.
         const int Margin = 8;
-        const int MostBranches = 5;
+        /// <summary>A mine stops growing when it has this many passages.</summary>
+        const int MostPassages = 170, MostDeepPassages = 130;
+        const int OldBranches = 5;
+        const int LongestPassage = 30;
         const int Attempts = 20;
+        const int LongestStairs = 64;
         const int LowestFloor = Caves.HighestLake + 6;
+        // Deep mines stay below all others, and above the lava at the bottom.
+        const int LowestDeepFloor = Caves.LavaLevel + 6, HighestDeepFloor = LowestFloor - 8;
         /// <summary>How much ground there is at least on top of a passage.</summary>
         const int Cover = 8;
         const int StairsHeight = 4;
@@ -39,7 +47,7 @@ namespace MinerBuilder
             public int Length, Slope;
             /// <summary>How many blocks it is wide on each side of the middle, and how high.</summary>
             public int Side, Height;
-            /// <summary>Numbers of the crossings at both ends. Passages may only touch at one of those.</summary>
+            /// <summary>Numbers of the crossings at both ends, or -1 for none. Passages may only touch at one of those.</summary>
             public int From, To;
             public bool IsEntrance, HasChest;
 
@@ -49,20 +57,37 @@ namespace MinerBuilder
 
         sealed class Mine
         {
+            public bool IsDeep;
             public readonly List<Passage> Passages = new List<Passage>();
+        }
+
+        /// <summary>A spot where another passage can start.</summary>
+        struct Opening
+        {
+            public Vector3Int Start, Forward;
+            public int From;
         }
 
         readonly SeedNoise noise;
         readonly System.Func<int, int, Ground> groundAt;
-        readonly Dictionary<Vector2Int, Mine> mines = new Dictionary<Vector2Int, Mine>();
+        readonly bool sprawling;
+        readonly int cellSize;
+        // By square, and with a Y of 1 for the deep ones.
+        readonly Dictionary<Vector3Int, Mine> mines = new Dictionary<Vector3Int, Mine>();
         readonly List<Mine> near = new List<Mine>();
         // The mine being laid out.
-        Vector2Int cell;
+        Vector3Int cell;
         int rolls, crossings;
         Vector3Int middle;
+        // Passages have to end inside of this.
+        Vector3Int lowest, highest;
+        readonly List<Opening> openings = new List<Opening>();
 
-        public Mineshafts(int seed, System.Func<int, int, Ground> groundAt)
+        /// <summary>Worlds from before mines sprawled keep their smaller ones, and have none far below.</summary>
+        public Mineshafts(int seed, bool sprawling, System.Func<int, int, Ground> groundAt)
         {
+            this.sprawling = sprawling;
+            cellSize = sprawling ? Cell : OldCell;
             noise = new SeedNoise(seed);
             this.groundAt = groundAt;
         }
@@ -71,25 +96,37 @@ namespace MinerBuilder
         public void Find(int originX, int originZ)
         {
             near.Clear();
-            int reach = Reach + Margin;
+            int reach = (sprawling ? 0 : OldReach) + Margin;
             for (int z = CellOf(originZ - reach); z <= CellOf(originZ + Chunk.Size + reach); z++)
             for (int x = CellOf(originX - reach); x <= CellOf(originX + Chunk.Size + reach); x++)
+            for (int deep = 0; deep < (sprawling ? 2 : 1); deep++)
             {
-                var key = new Vector2Int(x, z);
-                if (!mines.TryGetValue(key, out Mine mine)) mines.Add(key, mine = LayOut(key));
+                Mine mine = MineAt(new Vector3Int(x, deep, z));
                 if (mine.Passages.Count > 0) near.Add(mine);
             }
         }
 
-        static int CellOf(int position) => Mathf.FloorToInt(position / (float)Cell);
+        int CellOf(int position) => Mathf.FloorToInt(position / (float)cellSize);
 
-        /// <summary>The foot of the stairs' last step at the surface, for the mine in a cell. Null if it has none.</summary>
-        public Vector3Int? EntranceOf(Vector2Int key)
+        Mine MineAt(Vector3Int key)
         {
             if (!mines.TryGetValue(key, out Mine mine)) mines.Add(key, mine = LayOut(key));
-            foreach (Passage passage in mine.Passages)
+            return mine;
+        }
+
+        /// <summary>The foot of the stairs' last step at the surface, for the mine in a square. Null if it has none.</summary>
+        public Vector3Int? EntranceOf(Vector2Int key)
+        {
+            foreach (Passage passage in MineAt(new Vector3Int(key.x, 0, key.y)).Passages)
                 if (passage.IsEntrance) return passage.End;
             return null;
+        }
+
+        /// <summary>The middle of the first room of the deep mine in a square. Null if there is no mine.</summary>
+        public Vector3Int? DeepRoomOf(Vector2Int key)
+        {
+            List<Passage> passages = sprawling ? MineAt(new Vector3Int(key.x, 1, key.y)).Passages : null;
+            return passages == null || passages.Count == 0 ? (Vector3Int?)null : passages[0].At(passages[0].Length / 2);
         }
 
         /// <summary>True where a tree would stand in the way of someone coming out of a mine.</summary>
@@ -108,37 +145,63 @@ namespace MinerBuilder
 
         // Layout
 
-        float Roll() => noise.Random01(cell.x, rolls++, cell.y, 110);
+        float Roll() => noise.Random01(cell.x, rolls++, cell.z, cell.y == 0 ? 110 : 113);
 
-        Mine LayOut(Vector2Int key)
+        Mine LayOut(Vector3Int key)
         {
-            var mine = new Mine();
+            var mine = new Mine { IsDeep = key.y > 0 };
             cell = key;
             rolls = crossings = 0;
-            // There is always one near the start.
-            if (Roll() > 0.65f && key != Vector2Int.zero) return mine;
+            // There is always one of each near the start.
+            if (Roll() > (mine.IsDeep ? 0.8f : 0.65f) && (key.x != 0 || key.z != 0)) return mine;
+            if (mine.IsDeep)
+            {
+                int y = LowestDeepFloor + 8 + (int)(Roll() * (HighestDeepFloor - LowestDeepFloor - 16));
+                middle = new Vector3Int(PickInCell(key.x), y, PickInCell(key.z));
+                lowest = new Vector3Int(key.x * cellSize + Edge, LowestDeepFloor, key.z * cellSize + Edge);
+                highest = new Vector3Int((key.x + 1) * cellSize - Edge, HighestDeepFloor, (key.z + 1) * cellSize - Edge);
+                AddRoom(mine);
+                Sprawl(mine, -1, MostDeepPassages);
+                return mine;
+            }
 
             int entrance = -1;
             Passage stairs = default;
             // Water and cliffs can be in the way, so it tries other spots until stairs fit somewhere.
             for (int attempt = 0; attempt < Attempts && entrance < 0; attempt++)
             {
-                PickMiddle(key);
+                PickMiddle();
                 int turn = (int)(Roll() * 4f);
                 for (int i = 0; i < 4 && entrance < 0; i++)
                     if (TryEntrance(DirectionOf(turn + i), out stairs)) entrance = (turn + i) % 4;
             }
 
-            mine.Passages.Add(new Passage { Start = middle + Vector3Int.left * 3, Forward = Vector3Int.right, Length = 7, Side = 3, Height = 4 });
+            AddRoom(mine);
             if (entrance >= 0) mine.Passages.Add(stairs);
+            if (sprawling)
+            {
+                lowest = new Vector3Int(key.x * cellSize + Edge, LowestFloor, key.z * cellSize + Edge);
+                highest = new Vector3Int((key.x + 1) * cellSize - Edge, Chunk.Height, (key.z + 1) * cellSize - Edge);
+                Sprawl(mine, entrance, MostPassages);
+                return mine;
+            }
+
+            lowest = new Vector3Int(middle.x - OldReach + 4, LowestFloor, middle.z - OldReach + 4);
+            highest = new Vector3Int(middle.x + OldReach - 4, Chunk.Height, middle.z + OldReach - 4);
             for (int i = 0; i < 4; i++)
                 if (i != entrance) Branch(mine, middle + DirectionOf(i) * 4, DirectionOf(i), 0, 0);
             return mine;
         }
 
-        void PickMiddle(Vector2Int key)
+        void AddRoom(Mine mine) =>
+            mine.Passages.Add(new Passage { Start = middle + Vector3Int.left * 3, Forward = Vector3Int.right, Length = 7, Side = 3, Height = 4 });
+
+        /// <summary>A position away from the edges of a square, so stairs always end inside of it.</summary>
+        int PickInCell(int square) => Mathf.FloorToInt((square + (sprawling ? 0.36f + Roll() * 0.28f : 0.3f + Roll() * 0.4f)) * cellSize);
+
+        void PickMiddle()
         {
-            int x = Mathf.FloorToInt((key.x + 0.3f + Roll() * 0.4f) * Cell), z = Mathf.FloorToInt((key.y + 0.3f + Roll() * 0.4f) * Cell);
+            int x = PickInCell(cell.x), z = PickInCell(cell.z);
             int lowest = groundAt(x, z).Y;
             for (int i = 2; i < 6; i++)
             {
@@ -157,7 +220,7 @@ namespace MinerBuilder
             {
                 Start = middle + forward * 4, Forward = forward, Slope = 1, Side = 1, Height = StairsHeight, IsEntrance = true, To = -1,
             };
-            for (int step = 0; step < Reach - 8; step++)
+            for (int step = 0; step < LongestStairs; step++)
             {
                 Vector3Int at = stairs.At(step);
                 Ground ground = groundAt(at.x, at.z);
@@ -170,7 +233,102 @@ namespace MinerBuilder
             return false;
         }
 
-        /// <summary>Adds a passage and everything that goes on from its end.</summary>
+        /// <summary>Adds passages from the room's sides until there are enough or no more fit, and then the chests.</summary>
+        void Sprawl(Mine mine, int entrance, int most)
+        {
+            openings.Clear();
+            for (int i = 0; i < 4; i++)
+                if (i != entrance) openings.Add(new Opening { Start = middle + DirectionOf(i) * 4, Forward = DirectionOf(i) });
+
+            while (openings.Count > 0 && mine.Passages.Count < most)
+            {
+                // Mostly goes on from the newest ones, so it gets far before it fills the gaps.
+                float back = Roll();
+                int pick = openings.Count - 1 - (int)(back * back * openings.Count);
+                Opening opening = openings[pick];
+                openings.RemoveAt(pick);
+                if (!TryAdd(mine, opening, out Passage passage) || passage.To < 0) continue;
+
+                var right = new Vector3Int(passage.Forward.z, 0, -passage.Forward.x);
+                Vector3Int beside = passage.At(passage.Side > 1 ? passage.Length / 2 : passage.Length - 1);
+                float ahead = Roll(), toRight = Roll(), toLeft = Roll();
+                if (ahead < 0.75f) Open(passage.End + passage.Forward, passage.Forward);
+                if (toRight < 0.5f) Open(beside + right * (passage.Side + 1), right);
+                if (toLeft < 0.5f) Open(beside - right * (passage.Side + 1), -right);
+                void Open(Vector3Int start, Vector3Int forward) =>
+                    openings.Add(new Opening { Start = start, Forward = forward, From = passage.To });
+            }
+
+            var leadsOn = new HashSet<int>();
+            foreach (Passage passage in mine.Passages) leadsOn.Add(passage.From);
+            for (int i = 1; i < mine.Passages.Count; i++)
+            {
+                Passage passage = mine.Passages[i];
+                if (passage.To < 0 || passage.Slope != 0 || leadsOn.Contains(passage.To)) continue;
+                passage.HasChest = Roll() < 0.4f;
+                mine.Passages[i] = passage;
+            }
+        }
+
+        /// <summary>Adds a passage, some stairs or a hall, whatever fits. It may also run into another passage and end there.</summary>
+        bool TryAdd(Mine mine, in Opening opening, out Passage passage)
+        {
+            float kind = Roll(), length = Roll();
+            passage = new Passage { Start = opening.Start, Forward = opening.Forward, From = opening.From, Side = 1, Height = 3 };
+            if (kind < 0.2f)
+            {
+                passage.Slope = kind < 0.13f ? -1 : 1;
+                passage.Length = 8;
+                passage.Height = StairsHeight;
+            }
+            else if (kind < 0.27f)
+            {
+                passage.Length = 9;
+                passage.Side = 3;
+                passage.Height = 4;
+            }
+            else passage.Length = 10 + (int)(length * (LongestPassage - 9));
+
+            bool fits = Fits(mine, passage);
+            if (!fits)
+            {
+                passage.Slope = 0;
+                passage.Side = 1;
+                passage.Height = 3;
+                if (TryJoin(mine, ref passage)) return true;
+                passage.Length = 7;
+                if (!Fits(mine, passage)) return false;
+            }
+            passage.To = ++crossings;
+            mine.Passages.Add(passage);
+            return true;
+        }
+
+        /// <summary>Makes a passage just long enough to run into the next one at its height, which gives the mine ways around.</summary>
+        bool TryJoin(Mine mine, ref Passage passage)
+        {
+            int nearest = LongestPassage + 1, joined = -1;
+            for (int i = 0; i < mine.Passages.Count; i++)
+            {
+                Passage other = mine.Passages[i];
+                if (other.Slope != 0 || other.Start.y != passage.Start.y || other.To == passage.From || other.From == passage.From) continue;
+                BoxOf(other, out Vector3Int low, out Vector3Int high);
+                Vector3Int start = passage.Start, forward = passage.Forward;
+                bool ahead = forward.x != 0 ? start.z >= low.z && start.z <= high.z : start.x >= low.x && start.x <= high.x;
+                int gap = forward.x > 0 ? low.x - start.x : forward.x < 0 ? start.x - high.x : forward.z > 0 ? low.z - start.z : start.z - high.z;
+                if (!ahead || gap < 3 || gap >= nearest) continue;
+                nearest = gap;
+                joined = i;
+            }
+            if (joined < 0) return false;
+            passage.Length = nearest;
+            passage.To = -1;
+            if (!Fits(mine, passage, joined)) return false;
+            mine.Passages.Add(passage);
+            return true;
+        }
+
+        /// <summary>Adds a passage and everything that goes on from its end, for worlds from before mines sprawled.</summary>
         void Branch(Mine mine, Vector3Int start, Vector3Int forward, int from, int depth)
         {
             bool stairs = depth > 0 && Roll() < 0.22f;
@@ -190,7 +348,7 @@ namespace MinerBuilder
             int index = mine.Passages.Count, branches = 0;
             mine.Passages.Add(passage);
 
-            if (depth < MostBranches)
+            if (depth < OldBranches)
             {
                 var right = new Vector3Int(forward.z, 0, -forward.x);
                 float ahead = Roll(), toRight = Roll(), toLeft = Roll();
@@ -205,20 +363,22 @@ namespace MinerBuilder
             mine.Passages[index] = passage;
         }
 
-        bool Fits(Mine mine, in Passage passage)
+        /// <param name="joined">Number of the passage that it runs into, if any.</param>
+        bool Fits(Mine mine, in Passage passage, int joined = -1)
         {
             Vector3Int end = passage.End;
-            if (end.y < LowestFloor) return false;
-            if (Mathf.Max(Mathf.Abs(end.x - middle.x), Mathf.Abs(end.z - middle.z)) > Reach - 4) return false;
+            if (Vector3Int.Max(end, lowest) != end || Vector3Int.Min(end, highest) != end) return false;
             BoxOf(passage, out Vector3Int low, out Vector3Int high);
-            foreach (Passage other in mine.Passages)
+            for (int i = 0; i < mine.Passages.Count; i++)
             {
-                if (other.To == passage.From || other.From == passage.From) continue;
+                Passage other = mine.Passages[i];
+                if (i == joined || other.To == passage.From || other.From == passage.From) continue;
                 BoxOf(other, out Vector3Int otherLow, out Vector3Int otherHigh);
                 // One block of rock stays between them, and two above and below.
                 if (low.x <= otherHigh.x + 1 && high.x >= otherLow.x - 1 && low.z <= otherHigh.z + 1 && high.z >= otherLow.z - 1
                     && low.y <= otherHigh.y + 2 && high.y >= otherLow.y - 2) return false;
             }
+            if (mine.IsDeep) return true;
             // The land may drop away above it.
             for (int step = 0; step < passage.Length + 3; step += 3)
             {
@@ -246,9 +406,11 @@ namespace MinerBuilder
             {
                 // One after the other, so no passage fills in what another one dug.
                 foreach (Passage passage in mine.Passages)
+                    if (mine.IsDeep && IsNear(passage, corner)) Seal(chunk, corner, passage);
+                foreach (Passage passage in mine.Passages)
                     if (IsNear(passage, corner)) Dig(chunk, corner, passage);
                 foreach (Passage passage in mine.Passages)
-                    if (IsNear(passage, corner)) Furnish(chunk, corner, passage);
+                    if (IsNear(passage, corner)) Furnish(chunk, corner, passage, mine.IsDeep);
             }
         }
 
@@ -256,6 +418,20 @@ namespace MinerBuilder
         {
             BoxOf(passage, out Vector3Int low, out Vector3Int high);
             return high.x + 1 >= corner.x && low.x - 1 < corner.x + Chunk.Size && high.z + 1 >= corner.z && low.z - 1 < corner.z + Chunk.Size;
+        }
+
+        /// <summary>Puts rock around a passage where it crosses a cave or lava.</summary>
+        static void Seal(Chunk chunk, Vector3Int corner, in Passage passage)
+        {
+            var right = new Vector3Int(passage.Forward.z, 0, -passage.Forward.x);
+            int around = passage.Side + 1;
+            for (int step = -1; step <= passage.Length; step++)
+            for (int side = -around; side <= around; side++)
+            for (int up = -1; up <= passage.Height; up++)
+            {
+                Vector3Int at = passage.At(step) + right * side + Vector3Int.up * up - corner;
+                if (IsInside(at) && !Blocks.Get(chunk[at.x, at.y, at.z]).Solid) Set(chunk, at, Blocks.Stone);
+            }
         }
 
         static void Dig(Chunk chunk, Vector3Int corner, in Passage passage)
@@ -267,7 +443,7 @@ namespace MinerBuilder
                 Set(chunk, passage.At(step) + right * side + Vector3Int.up * up - corner, Blocks.Air);
         }
 
-        void Furnish(Chunk chunk, Vector3Int corner, in Passage passage)
+        void Furnish(Chunk chunk, Vector3Int corner, in Passage passage, bool deep)
         {
             var right = new Vector3Int(passage.Forward.z, 0, -passage.Forward.x);
             // Planks where it crosses a cave.
@@ -278,9 +454,10 @@ namespace MinerBuilder
                 if (IsInside(below) && Blocks.Get(chunk[below.x, below.y, below.z]).IsOpen) Set(chunk, below, Blocks.Planks);
             }
 
+            if (passage.HasChest) AddChest(chunk, passage.End, corner, deep);
             if (passage.Side > 1)
             {
-                // The room has a post near each corner.
+                // A room has a post near each corner.
                 for (int i = 0; i < 4; i++)
                 for (int up = 0; up < passage.Height; up++)
                     Set(chunk, passage.At(i < 2 ? 1 : passage.Length - 2) + right * (i % 2 == 0 ? 2 : -2) + Vector3Int.up * up - corner, Blocks.Log);
@@ -299,7 +476,6 @@ namespace MinerBuilder
             }
 
             if (passage.IsEntrance) AddPorch(chunk, corner, passage, right);
-            if (passage.HasChest) AddChest(chunk, passage.End, corner);
         }
 
         /// <summary>A little roof on posts where the stairs come out, which can be seen from far away.</summary>
@@ -316,7 +492,7 @@ namespace MinerBuilder
             }
         }
 
-        void AddChest(Chunk chunk, Vector3Int spot, Vector3Int corner)
+        void AddChest(Chunk chunk, Vector3Int spot, Vector3Int corner, bool deep)
         {
             Vector3Int at = spot - corner;
             if (!IsInside(at)) return;
@@ -330,11 +506,12 @@ namespace MinerBuilder
                 while (!chest[slot].IsEmpty) slot = (slot + 1) % chest.Size;
                 chest.Set(slot, new ItemStack(id, fewest + (int)(Luck(roll * 3 + 2) * (most - fewest + 1))));
             }
-            Add(0, 1f, Blocks.CoalOre, 3, 12);
-            Add(1, 0.8f, Blocks.Iron, 1, 5);
+            // Digging that far is worth it.
+            Add(0, 1f, Blocks.CoalOre, deep ? 8 : 3, deep ? 24 : 12);
+            Add(1, deep ? 1f : 0.8f, Blocks.Iron, deep ? 6 : 1, deep ? 16 : 5);
             Add(2, 0.5f, Blocks.Planks, 4, 16);
-            Add(3, 0.25f, Blocks.IronPickaxe, 1, 1);
-            Add(4, 0.15f, Blocks.IronChisel, 1, 1);
+            Add(3, deep ? 0.5f : 0.25f, Blocks.IronPickaxe, 1, 1);
+            Add(4, deep ? 0.35f : 0.15f, Blocks.IronChisel, 1, 1);
         }
 
         static bool IsInside(Vector3Int at) => ((at.x | at.z) & ~Chunk.Mask) == 0;

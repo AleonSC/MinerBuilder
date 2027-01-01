@@ -45,7 +45,7 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
-        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(LandGenerator.Biomes, LandGenerator.Regions, LandGenerator.HollowRegions)] byte land)
+        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(LandGenerator.Biomes, LandGenerator.Regions, LandGenerator.HollowRegions, LandGenerator.SprawlingMines)] byte land)
         {
             var a = new VoxelWorld(LandGenerator.Create(land, 5, Biome.All).Generate);
             var b = new VoxelWorld(LandGenerator.Create(land, 5, Biome.All).Generate);
@@ -102,7 +102,7 @@ namespace MinerBuilder.Tests
         {
             for (int seed = 1; seed <= 20; seed++)
             {
-                var terrain = new Landscape(seed, hollow: true);
+                var terrain = new Landscape(seed);
                 var world = new VoxelWorld(terrain.Generate);
                 Assert.AreEqual(Region.Meadow, terrain.RegionAt(0, 0));
                 Assert.Contains(world.GetBlock(new Vector3Int(0, world.SurfaceY(0, 0) - 1, 0)), new[] { Blocks.Grass, Blocks.DaisyGrass, Blocks.LavenderGrass });
@@ -118,7 +118,7 @@ namespace MinerBuilder.Tests
         [Test]
         public void Landscape_WaterNeverStandsNextToAir()
         {
-            var terrain = new Landscape(4, hollow: true);
+            var terrain = new Landscape(4);
             var world = new VoxelWorld(terrain.Generate);
             var wet = new HashSet<Region>();
             for (int z = -320; z < 320; z += 2)
@@ -146,7 +146,7 @@ namespace MinerBuilder.Tests
         [Test]
         public void Caves_AreHollowWithLavaThatNeverStandsNextToAir([Values(4, 11)] int seed)
         {
-            var world = new VoxelWorld(new Landscape(seed, hollow: true).Generate);
+            var world = new VoxelWorld(new Landscape(seed).Generate);
             int open = 0, all = 0, lava = 0, lakes = 0;
             ForEachUnderground(world, 96, (spot, block) =>
             {
@@ -180,8 +180,8 @@ namespace MinerBuilder.Tests
             int openings = 0;
             for (int seed = 1; seed <= 4; seed++)
             {
-                var hollow = new VoxelWorld(new Landscape(seed, hollow: true).Generate);
-                var solid = new VoxelWorld(new Landscape(seed, hollow: false).Generate);
+                var hollow = new VoxelWorld(new Landscape(seed).Generate);
+                var solid = new VoxelWorld(new Landscape(seed, LandGenerator.Regions).Generate);
                 for (int z = -150; z < 150; z += 2)
                 for (int x = -150; x < 150; x += 2)
                 {
@@ -198,7 +198,7 @@ namespace MinerBuilder.Tests
         {
             for (int seed = 1; seed <= 3; seed++)
             {
-                var world = new VoxelWorld(new Landscape(seed, hollow: true).Generate);
+                var world = new VoxelWorld(new Landscape(seed).Generate);
                 int trunks = 0;
                 for (int z = -200; z < 200; z++)
                 for (int x = -200; x < 200; x++)
@@ -213,16 +213,14 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
-        public void Mineshafts_CanBeWalkedFromTheSurfaceToAChest()
+        public void Mineshafts_SprawlAndCanBeWalkedFromTheSurface()
         {
-            int mines = 0, chests = 0;
             for (int seed = 1; seed <= 8; seed++)
             {
-                var land = new Landscape(seed, hollow: true);
+                var land = new Landscape(seed);
                 var world = new VoxelWorld(land.Generate);
                 Vector3Int? found = land.Mines.EntranceOf(Vector2Int.zero);
                 Assert.IsNotNull(found, $"seed {seed} has no mine near the start");
-                mines++;
                 Vector3Int entrance = found.Value;
                 Assert.IsFalse(world.IsSolid(entrance.x, entrance.y, entrance.z));
                 Assert.Less(world.SurfaceY(entrance.x, entrance.z) - entrance.y, 7, "only the roof over the stairs is above it");
@@ -231,17 +229,18 @@ namespace MinerBuilder.Tests
                 bool Fits(Vector3Int feet) => !world.IsSolid(feet.x, feet.y, feet.z) && !world.IsSolid(feet.x, feet.y + 1, feet.z);
                 var seen = new HashSet<Vector3Int> { entrance };
                 var next = new Queue<Vector3Int>(seen);
-                int lowest = entrance.y;
-                bool chest = false;
+                var chests = new HashSet<Vector3Int>();
+                Vector3Int low = entrance, high = entrance;
                 while (next.Count > 0)
                 {
                     Vector3Int feet = next.Dequeue();
-                    lowest = Mathf.Min(lowest, feet.y);
+                    low = Vector3Int.Min(low, feet);
+                    high = Vector3Int.Max(high, feet);
                     for (int side = 2; side < 6; side++)
                     {
                         Vector3Int to = feet + ChunkMesher.Directions[side];
-                        if (Mathf.Abs(to.x - entrance.x) > 110 || Mathf.Abs(to.z - entrance.z) > 110) continue;
-                        chest |= world.GetBlock(to) == Blocks.Chest;
+                        if (Mathf.Abs(to.x - 104) > 104 || Mathf.Abs(to.z - 104) > 104) continue;
+                        if (world.GetBlock(to) == Blocks.Chest) chests.Add(to);
                         if (!Fits(to) && Fits(feet + Vector3Int.up)) to += Vector3Int.up;
                         if (!Fits(to)) continue;
                         int fall = 0;
@@ -251,21 +250,68 @@ namespace MinerBuilder.Tests
                         next.Enqueue(to);
                     }
                 }
-                Assert.Less(lowest, entrance.y - 15, $"seed {seed}");
-                if (chest) chests++;
+                Assert.Less(low.y, entrance.y - 15, $"seed {seed}");
+                Assert.Greater(high.x - low.x, 120, $"seed {seed}");
+                Assert.Greater(high.z - low.z, 120, $"seed {seed}");
+
+                int all = 0;
+                for (int z = 0; z < 208; z++)
+                for (int x = 0; x < 208; x++)
+                for (int y = Caves.HighestLake; y < entrance.y + 20; y++)
+                    if (world.GetBlock(x, y, z) == Blocks.Chest) all++;
+                Assert.GreaterOrEqual(all, 5, $"seed {seed}");
+                Assert.AreEqual(all, chests.Count, $"seed {seed}: every chest can be reached");
             }
-            Assert.GreaterOrEqual(chests, mines / 2);
+        }
+
+        [Test]
+        public void Mineshafts_FarBelowCanOnlyBeDugInto()
+        {
+            for (int seed = 1; seed <= 6; seed++)
+            {
+                var land = new Landscape(seed);
+                var world = new VoxelWorld(land.Generate);
+                Vector3Int? room = land.Mines.DeepRoomOf(Vector2Int.zero);
+                Assert.IsNotNull(room, $"seed {seed} has none near the start");
+
+                // Everything open that is joined to it, even through gaps too small to walk.
+                var seen = new HashSet<Vector3Int> { room.Value };
+                var next = new Queue<Vector3Int>(seen);
+                var chests = new HashSet<Vector3Int>();
+                Vector3Int low = room.Value, high = room.Value;
+                while (next.Count > 0)
+                {
+                    Vector3Int spot = next.Dequeue();
+                    low = Vector3Int.Min(low, spot);
+                    high = Vector3Int.Max(high, spot);
+                    Assert.Less(seen.Count, 60000, $"seed {seed} is open to the caves");
+                    foreach (Vector3Int side in ChunkMesher.Directions)
+                    {
+                        Vector3Int to = spot + side;
+                        ushort block = world.GetBlock(to);
+                        Assert.AreNotEqual(Blocks.Lava, block, $"seed {seed} {to}");
+                        if (block == Blocks.Chest) chests.Add(to);
+                        if (block == Blocks.Air && seen.Add(to)) next.Enqueue(to);
+                    }
+                }
+                Assert.Greater(low.y, Caves.LavaLevel);
+                Assert.Less(high.y, Caves.HighestLake + 5, "the other mines are all above it");
+                Assert.Greater(high.x - low.x, 120, $"seed {seed}");
+                Assert.Greater(high.z - low.z, 120, $"seed {seed}");
+                Assert.GreaterOrEqual(chests.Count, 3, $"seed {seed}");
+            }
+            Assert.IsNull(new Landscape(1, LandGenerator.HollowRegions).Mines.DeepRoomOf(Vector2Int.zero), "worlds from before stay as they are");
         }
 
         [Test]
         public void Mineshafts_ChestsHoldTheSameThingsEveryTime()
         {
-            var a = new VoxelWorld(new Landscape(3, hollow: true).Generate);
-            var b = new VoxelWorld(new Landscape(3, hollow: true).Generate);
+            var a = new VoxelWorld(new Landscape(3).Generate);
+            var b = new VoxelWorld(new Landscape(3).Generate);
             int chests = 0;
-            for (int z = -250; z < 250; z++)
-            for (int x = -250; x < 250; x++)
-            for (int y = Caves.HighestLake; y < TerrainGenerator.AddedDepth + 90; y++)
+            for (int z = 0; z < 208; z++)
+            for (int x = 0; x < 208; x++)
+            for (int y = Caves.LavaLevel; y < TerrainGenerator.AddedDepth + 90; y++)
             {
                 var spot = new Vector3Int(x, y, z);
                 if (a.GetBlock(spot) != Blocks.Chest) continue;
