@@ -20,7 +20,13 @@ namespace MinerBuilder
         public ItemModels(Func<int, Color32[]> pixelsOfTile)
         {
             this.pixelsOfTile = pixelsOfTile;
+            Arm = new MeshData();
+            ChunkMesher.AddArm(Arm, BlockLooks.ItemTile(Blocks.HandTexture));
+            Center(Arm);
         }
+
+        /// <summary>The player's arm, pointing up.</summary>
+        public MeshData Arm { get; }
 
         public MeshData Get(ushort id, BlockLook look)
         {
@@ -31,9 +37,14 @@ namespace MinerBuilder
             else if (block.IsItem) ChunkMesher.AddPicture(model, pixelsOfTile(look.Side), look.Side);
             else if (block.IsPipe) ChunkMesher.AddShape(model, pipeShapes.Frame(LeftAndRight, LeftAndRight, LeftAndRight, block.IsSorter), look);
             else ChunkMesher.AddCube(model, Vector3.zero, 1f, look);
-            for (int i = 0; i < model.Vertices.Count; i++) model.Vertices[i] -= Vector3.one * 0.5f;
+            Center(model);
             models.Add((id, look), model);
             return model;
+        }
+
+        static void Center(MeshData model)
+        {
+            for (int i = 0; i < model.Vertices.Count; i++) model.Vertices[i] -= Vector3.one * 0.5f;
         }
     }
 }

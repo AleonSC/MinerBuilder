@@ -23,6 +23,31 @@ namespace MinerBuilder
                 new Pose(Vector3.Lerp(a.Offset, b.Offset, t), Vector3.Lerp(a.Turn, b.Turn, t));
         }
 
+        /// <summary>The places a swing goes through: all the way back, where it hits, and where it bounces to.</summary>
+        public sealed class Style
+        {
+            public readonly Pose Raised, Hit, Bounced;
+
+            public Style(Pose raised, Pose hit, Pose bounced)
+            {
+                Raised = raised;
+                Hit = hit;
+                Bounced = bounced;
+            }
+        }
+
+        /// <summary>Comes down from above, for anything held.</summary>
+        public static readonly Style Chop = new Style(
+            raised: new Pose(new Vector3(0.01f, 0.05f, -0.02f), new Vector3(-28f, 6f, -8f)),
+            hit: new Pose(new Vector3(-0.11f, 0.07f, 0.12f), new Vector3(52f, -14f, 10f)),
+            bounced: new Pose(new Vector3(-0.095f, 0.075f, 0.09f), new Vector3(40f, -12f, 8f)));
+
+        /// <summary>Goes straight ahead, for a bare fist.</summary>
+        public static readonly Style Punch = new Style(
+            raised: new Pose(new Vector3(0.02f, -0.02f, -0.07f), new Vector3(-6f, 8f, 0f)),
+            hit: new Pose(new Vector3(-0.11f, 0.085f, 0.15f), new Vector3(4f, -10f, 0f)),
+            bounced: new Pose(new Vector3(-0.09f, 0.065f, 0.1f), new Vector3(2f, -8f, 0f)));
+
         enum Phase { Rest, Raise, Strike, Bounce, Recover }
 
         // Shorter for the first hit, so it comes soon after the click.
@@ -32,10 +57,6 @@ namespace MinerBuilder
         const float BounceSeconds = 0.05f;
         const float RecoverSeconds = 0.2f;
 
-        static readonly Pose Raised = new Pose(new Vector3(0.01f, 0.05f, -0.02f), new Vector3(-28f, 6f, -8f));
-        static readonly Pose Hit = new Pose(new Vector3(-0.11f, 0.07f, 0.12f), new Vector3(52f, -14f, 10f));
-        static readonly Pose Bounced = new Pose(new Vector3(-0.095f, 0.075f, 0.09f), new Vector3(40f, -12f, 8f));
-
         Phase phase;
         Pose from, to;
         float elapsed, length;
@@ -43,11 +64,13 @@ namespace MinerBuilder
         bool first;
 
         public Pose Current { get; private set; }
+        /// <summary>A change shows from the next move on.</summary>
+        public Style Motion { get; set; } = Chop;
 
         /// <summary>Hits once right away, without going back first, for things that are already done on the click.</summary>
         public void Jab()
         {
-            if (phase != Phase.Strike) Begin(Phase.Strike, Hit, StrikeSeconds);
+            if (phase != Phase.Strike) Begin(Phase.Strike, Motion.Hit, StrikeSeconds);
         }
 
         /// <summary>Moves on. Keeps hitting while <paramref name="mining"/>. Returns true when a hit lands.</summary>
@@ -56,7 +79,7 @@ namespace MinerBuilder
             if (mining && (phase == Phase.Rest || phase == Phase.Recover))
             {
                 first = true;
-                Begin(Phase.Raise, Raised, FirstRaiseSeconds);
+                Begin(Phase.Raise, Motion.Raised, FirstRaiseSeconds);
             }
             else if (!mining && phase == Phase.Raise && !first) Begin(Phase.Recover, default, RecoverSeconds);
             if (phase == Phase.Rest) return false;
@@ -80,14 +103,14 @@ namespace MinerBuilder
             switch (phase)
             {
                 case Phase.Raise:
-                    Begin(Phase.Strike, Hit, StrikeSeconds);
+                    Begin(Phase.Strike, Motion.Hit, StrikeSeconds);
                     break;
                 case Phase.Strike:
-                    Begin(Phase.Bounce, Bounced, BounceSeconds);
+                    Begin(Phase.Bounce, Motion.Bounced, BounceSeconds);
                     break;
                 case Phase.Bounce when mining:
                     first = false;
-                    Begin(Phase.Raise, Raised, RaiseSeconds);
+                    Begin(Phase.Raise, Motion.Raised, RaiseSeconds);
                     break;
                 case Phase.Bounce:
                     Begin(Phase.Recover, default, RecoverSeconds);

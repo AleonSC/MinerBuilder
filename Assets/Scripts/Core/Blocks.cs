@@ -112,6 +112,8 @@ namespace MinerBuilder
         public static IReadOnlyList<string> Textures => textures;
         /// <summary>Texture names for items. These look the same in every style.</summary>
         public static IReadOnlyList<string> ItemTextures => itemTextures;
+        /// <summary>The player's own hand, among <see cref="ItemTextures"/>. It isn't an item.</summary>
+        public static int HandTexture { get; }
         public static int Count => types.Count;
 
         static Blocks()
@@ -142,6 +144,7 @@ namespace MinerBuilder
             DefineTools(IronPickaxe, "Iron", tier: 3, speed: 8f, uses: 256);
             DefineTool(StoneChisel, "Stone", ToolKind.Chisel, tier: 2, speed: 5f, uses: 512);
             DefineTool(IronChisel, "Iron", ToolKind.Chisel, tier: 3, speed: 8f, uses: 2048);
+            HandTexture = Texture(itemTextures, "hand");
 
             // These go last, so their ids are free to move when something is added above.
             int count = types.Count;

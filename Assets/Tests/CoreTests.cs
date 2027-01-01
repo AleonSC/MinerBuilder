@@ -1537,6 +1537,22 @@ namespace MinerBuilder.Tests
             Assert.AreEqual(1, loaded.GetContainer(new Vector3Int(4, 21, 0))[0].Count);
         }
 
+        [Test]
+        public void Arm_IsClosedAndUsesOnlyItsOwnTile()
+        {
+            MeshData arm = new ItemModels(tile => null).Arm;
+            Assert.AreEqual(24, arm.Vertices.Count);
+            int hand = BlockLooks.ItemTile(Blocks.HandTexture);
+            for (int i = 0; i < arm.Vertices.Count; i++)
+            {
+                Assert.AreEqual(0.5f, Mathf.Abs(arm.Vertices[i].y), 1e-5f);
+                Assert.AreEqual(0.1f, Mathf.Abs(arm.Vertices[i].x), 1e-5f);
+                Assert.AreEqual(0.1f, Mathf.Abs(arm.Vertices[i].z), 1e-5f);
+                Vector2 uv = arm.Uvs[i] * ChunkMesher.AtlasTiles;
+                Assert.AreEqual(hand, Mathf.FloorToInt(uv.y) * ChunkMesher.AtlasTiles + Mathf.FloorToInt(uv.x));
+            }
+        }
+
         /// <summary>Runs a swing at 100 frames a second and counts the hits that land.</summary>
         static int CountHits(Swing swing, float seconds, bool mining)
         {
