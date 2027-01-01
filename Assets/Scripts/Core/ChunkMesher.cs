@@ -47,8 +47,11 @@ namespace MinerBuilder
         /// <summary>The atlas is a square grid with this many tiles per side.</summary>
         public const int AtlasTiles = 32;
 
-        /// <summary>How full a block of water is at the surface.</summary>
+        /// <summary>How full a block of water or lava is at the surface.</summary>
         public const float WaterHeight = 14f / 16f;
+
+        /// <summary>Below this is nothing that can be seen from the surface, apart from looking down a hole.</summary>
+        public const int DeepTop = TerrainGenerator.AddedDepth;
 
         /// <summary>Up, down, right, left, forward, back. Opposites differ only in the last bit.</summary>
         public static readonly Vector3Int[] Directions =
@@ -72,19 +75,24 @@ namespace MinerBuilder
         internal static Vector3 FaceCorner(int direction, int corner) => Corners[direction][corner];
 
         /// <summary>
-        /// Fills <paramref name="mesh"/> with geometry local to the chunk's corner. Water goes into a mesh of its own,
-        /// because it is see-through.
+        /// Fills <paramref name="mesh"/> with geometry local to the chunk's corner. Water and lava go into meshes of
+        /// their own, because one is see-through and the other glows. What is
+        /// below <see cref="DeepTop"/> goes into <paramref name="deep"/>, if there is one.
         /// </summary>
-        public static void Build(VoxelWorld world, BlockLooks looks, Vector2Int coord, MeshData mesh, MeshData water = null)
+        public static void Build(VoxelWorld world, BlockLooks looks, Vector2Int coord, MeshData mesh, MeshData water = null, MeshData lava = null, MeshData deep = null)
         {
             mesh.Clear();
             water?.Clear();
+            lava?.Clear();
+            deep?.Clear();
+            MeshData surface = mesh;
             Chunk chunk = world.GetChunk(coord);
             int originX = coord.x * Chunk.Size;
             int originZ = coord.y * Chunk.Size;
 
             for (int y = 0; y < chunk.Layers; y++)
             {
+                mesh = deep != null && y < DeepTop ? deep : surface;
                 // Most of the ground is packed solid. There only the blocks on the chunk's border can show.
                 bool packed = chunk.IsOpaque(y - 1) && chunk.IsOpaque(y) && chunk.IsOpaque(y + 1);
                 for (int z = 0; z < Chunk.Size; z++)
@@ -93,8 +101,9 @@ namespace MinerBuilder
                     if (packed && x == 1 && z > 0 && z < Chunk.Mask) x = Chunk.Mask;
                     ushort id = chunk[x, y, z];
                     if (id == Blocks.Air) continue;
-                    if (Blocks.Get(id).IsLiquid && water != null)
-                        AddWater(water, world, new Vector3Int(originX + x, y, originZ + z), new Vector3(x, y, z), looks.Resolve(id, BlockLooks.Follow));
+                    MeshData liquid = id == Blocks.Water ? water : id == Blocks.Lava ? lava : null;
+                    if (liquid != null)
+                        AddLiquid(liquid, world, id, new Vector3Int(originX + x, y, originZ + z), new Vector3(x, y, z), looks.Resolve(id, BlockLooks.Follow));
                     if (!Blocks.Get(id).Solid) continue;
 
                     int hidden = 0;
@@ -131,15 +140,15 @@ namespace MinerBuilder
             }
         }
 
-        /// <summary>Adds the sides of a block of water that don't touch more water or a wall.</summary>
-        static void AddWater(MeshData mesh, VoxelWorld world, Vector3Int block, Vector3 offset, BlockLook look)
+        /// <summary>Adds the sides of a block of water or lava that don't touch more of it or a wall.</summary>
+        static void AddLiquid(MeshData mesh, VoxelWorld world, ushort id, Vector3Int block, Vector3 offset, BlockLook look)
         {
-            float height = world.IsWater(block + Vector3Int.up) ? 1f : WaterHeight;
+            float height = world.GetBlock(block + Vector3Int.up) == id ? 1f : WaterHeight;
             for (int d = 0; d < 6; d++)
             {
                 BlockType next = Blocks.Get(world.GetBlock(block + Directions[d]));
                 // The surface lies a bit below the block above it, so that one doesn't cover it.
-                if (next.IsLiquid || next.Opaque && d != 0) continue;
+                if (next.Id == id || next.Opaque && d != 0) continue;
                 Vector3 corner = offset + Corners[d][0];
                 if (d == 0) corner.y = offset.y + height;
                 float up = d > 1 ? height : 1f;

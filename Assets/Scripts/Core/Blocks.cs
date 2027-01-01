@@ -36,7 +36,7 @@ namespace MinerBuilder
         public bool IsSorter;
         /// <summary>True for blocks that open the big crafting grid.</summary>
         public bool IsTable;
-        /// <summary>True for water, which things move through and which can be built in.</summary>
+        /// <summary>True for water and lava, which things move through and which can be built in.</summary>
         public bool IsLiquid;
         /// <summary>What its sounds start with: stone, wood, soil, sand, leaves or metal.</summary>
         public string Sound;
@@ -60,7 +60,7 @@ namespace MinerBuilder
         public bool IsPicture => IsItem && !IsBits;
         /// <summary>Voxels in one of these. Bits are counted one by one.</summary>
         public int Unit => IsBits ? 1 : CarvedBlock.Volume;
-        /// <summary>True for air and water: a place where something can be put.</summary>
+        /// <summary>True for air, water and lava: a place where something can be put.</summary>
         public bool IsOpen => Id == Blocks.Air || IsLiquid;
         public bool CanChisel => !IsItem && !IsLiquid && Slots == 0 && !IsPipe && !IsTable;
         /// <summary>Most of these in one pile. Tools never share a slot, because each is worn differently.</summary>
@@ -110,7 +110,7 @@ namespace MinerBuilder
         public const ushort BlossomLeaves = 36, OrangeLeaves = 37, RedLeaves = 38, PineLeaves = 39;
         public const ushort Snow = 40;
         public const ushort RedRock = 41, OrangeRock = 42, PaleRock = 43;
-        public const ushort Water = 44;
+        public const ushort Water = 44, Lava = 45;
         /// <summary>Marks a place that holds a <see cref="CarvedBlock"/>. Never an item.</summary>
         public const ushort Carved = ushort.MaxValue;
 
@@ -169,6 +169,7 @@ namespace MinerBuilder
             Define(PaleRock, "Pale Rock", 4f, "pale_rock", minedWith: ToolKind.Pickaxe, minTier: 1);
 
             Define(Water, "Water", -1f, "water", isLiquid: true);
+            Define(Lava, "Lava", -1f, "lava", isLiquid: true);
             HandTexture = Texture(itemTextures, "hand");
 
             // These go last, so their ids are free to move when something is added above.

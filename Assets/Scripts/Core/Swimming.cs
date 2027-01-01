@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace MinerBuilder
 {
-    /// <summary>How the player goes up and down in water. Depth is how much of the body is under water, in blocks.</summary>
+    /// <summary>How the player goes up and down in water and lava. Depth is how much of the body is in it, in blocks.</summary>
     public static class Swimming
     {
         /// <summary>Walking becomes swimming when the water is deeper than this.</summary>
@@ -12,6 +12,8 @@ namespace MinerBuilder
         const float Speed = 3.5f, SinkSpeed = 1.2f;
         /// <summary>How much slower the player gets around.</summary>
         public const float Slowdown = 0.65f;
+        /// <summary>Lava is thick, so it is slower again.</summary>
+        public const float LavaSlowdown = 0.5f;
 
         public static bool IsSwimming(float depth) => depth > MinDepth;
 

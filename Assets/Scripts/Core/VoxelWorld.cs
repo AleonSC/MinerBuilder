@@ -76,9 +76,12 @@ namespace MinerBuilder
 
         public bool IsSolid(int x, int y, int z) => Blocks.Get(GetBlock(x, y, z)).Solid;
 
-        public bool IsWater(Vector3Int p) => Blocks.Get(GetBlock(p)).IsLiquid;
+        public bool IsWater(Vector3Int p) => GetBlock(p) == Blocks.Water;
 
-        /// <summary>Returns false if the position is above or below the world. Water runs into places that become air.</summary>
+        /// <summary>True for water and lava.</summary>
+        public bool IsLiquid(Vector3Int p) => Blocks.Get(GetBlock(p)).IsLiquid;
+
+        /// <summary>Returns false if the position is above or below the world. Water and lava run into places that become air.</summary>
         public bool SetBlock(Vector3Int p, ushort id, byte look = BlockLooks.Follow)
         {
             if (p.y < 0 || p.y >= Chunk.Height) return false;
@@ -88,18 +91,29 @@ namespace MinerBuilder
             chunk.SetLook(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask, look);
             unsaved.Add(coord);
             BlockChanged?.Invoke(p);
-            if (id == Blocks.Air) LetWaterIn(p);
+            if (id == Blocks.Air) LetLiquidIn(p);
             return true;
         }
 
-        /// <summary>Fills an empty place that touches water, and everything open below it. It doesn't spread sideways from there.</summary>
-        void LetWaterIn(Vector3Int p)
+        /// <summary>
+        /// Fills an empty place that touches water or lava, and everything open below it. It doesn't spread sideways
+        /// from there. Where water and lava meet they turn to stone.
+        /// </summary>
+        void LetLiquidIn(Vector3Int p)
         {
-            bool touches = false;
-            for (int side = 0; side < 6; side++)
-                touches |= side != 1 && IsWater(p + ChunkMesher.Directions[side]);
-            if (!touches) return;
-            for (; p.y >= 0 && GetBlock(p) == Blocks.Air; p.y--) SetBlock(p, Blocks.Water);
+            ushort liquid = Blocks.Air;
+            for (int side = 0; side < 6 && liquid == Blocks.Air; side++)
+                if (side != 1 && IsLiquid(p + ChunkMesher.Directions[side])) liquid = GetBlock(p + ChunkMesher.Directions[side]);
+            if (liquid == Blocks.Air) return;
+
+            ushort other = liquid == Blocks.Water ? Blocks.Lava : Blocks.Water;
+            for (; p.y >= 0 && GetBlock(p) == Blocks.Air; p.y--)
+            {
+                bool meets = false;
+                foreach (Vector3Int side in ChunkMesher.Directions) meets |= GetBlock(p + side) == other;
+                SetBlock(p, meets ? Blocks.Stone : liquid);
+                if (meets) return;
+            }
         }
 
         /// <summary>The voxels at a place, or null if it holds a plain block or air.</summary>
@@ -218,8 +232,8 @@ namespace MinerBuilder
             new Vector3Int(voxel.x >> CarvedBlock.Bits, voxel.y >> CarvedBlock.Bits, voxel.z >> CarvedBlock.Bits);
 
         /// <summary>
-        /// The kind of one voxel. Blocks that aren't carved count as full, whatever their shape. Water counts as air,
-        /// because bits can go there.
+        /// The kind of one voxel. Blocks that aren't carved count as full, whatever their shape. Water and lava count as
+        /// air, because bits can go there.
         /// </summary>
         public ushort GetVoxel(Vector3Int voxel)
         {
@@ -294,7 +308,7 @@ namespace MinerBuilder
             return carved;
         }
 
-        CarvedBlock Carve(Vector3Int p) => GetCarved(p) ?? new CarvedBlock(IsWater(p) ? Blocks.Air : GetBlock(p), GetLook(p));
+        CarvedBlock Carve(Vector3Int p) => GetCarved(p) ?? new CarvedBlock(IsLiquid(p) ? Blocks.Air : GetBlock(p), GetLook(p));
 
         void StoreCarved(Vector3Int p, CarvedBlock carved)
         {
@@ -302,7 +316,7 @@ namespace MinerBuilder
             GetChunk(coord).SetCarved(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask, carved);
             unsaved.Add(coord);
             BlockChanged?.Invoke(p);
-            if (GetBlock(p) == Blocks.Air) LetWaterIn(p);
+            if (GetBlock(p) == Blocks.Air) LetLiquidIn(p);
         }
 
         static void AddTo(Dictionary<ushort, int> counts, ushort id, int amount)

@@ -8,10 +8,12 @@ namespace MinerBuilder
     {
         /// <summary>Made by <see cref="TerrainGenerator"/> from the world's list of biomes.</summary>
         public const byte Biomes = 1;
-        /// <summary>Made by <see cref="Landscape"/>.</summary>
+        /// <summary>Made by <see cref="Landscape"/>, with solid ground.</summary>
         public const byte Regions = 2;
+        /// <summary>The same land with caves, mineshafts and lava in it.</summary>
+        public const byte HollowRegions = 3;
         /// <summary>What new worlds get. Worlds remember theirs, because only changed chunks are saved.</summary>
-        public const byte Latest = Regions;
+        public const byte Latest = HollowRegions;
 
         const int IronLevel = TerrainGenerator.AddedDepth + 20;
 
@@ -23,7 +25,7 @@ namespace MinerBuilder
         }
 
         public static LandGenerator Create(byte land, int seed, IReadOnlyList<Biome> biomes) =>
-            land == Biomes ? (LandGenerator)new TerrainGenerator(seed, biomes) : new Landscape(seed);
+            land == Biomes ? (LandGenerator)new TerrainGenerator(seed, biomes) : new Landscape(seed, hollow: land >= HollowRegions);
 
         public abstract void Generate(Chunk chunk, Vector2Int coord);
 

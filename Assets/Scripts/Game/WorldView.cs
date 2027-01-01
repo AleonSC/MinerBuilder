@@ -14,21 +14,31 @@ namespace MinerBuilder
         [SerializeField, Range(1, 32)] int restylesPerFrame = 3;
         [SerializeField] Material blockMaterial;
         [SerializeField, Tooltip("See-through, seen from both sides.")] Material waterMaterial;
+        [SerializeField, Tooltip("Shines by itself.")] Material lavaMaterial;
         [SerializeField] Transform viewer;
 
-        /// <summary>What shows one chunk. Most have no water, and then that part stays null.</summary>
+        /// <summary>
+        /// What shows one chunk. Most have no water or lava, and then those parts stay null. Deep holds the caves far
+        /// below and Lava belongs to it.
+        /// </summary>
         sealed class ChunkView
         {
-            public MeshFilter Land, Water;
+            public MeshFilter Land, Water, Deep, Lava;
+            /// <summary>Places just above the lava.</summary>
+            public readonly List<Vector3> Glow = new List<Vector3>();
         }
+
+        // Seen from above the ground, the caves below only show when looking down a hole close by.
+        const int DeepRadius = 3;
+        const float DeepMargin = 12f;
 
         readonly Dictionary<Vector2Int, ChunkView> views = new Dictionary<Vector2Int, ChunkView>();
         readonly HashSet<Vector2Int> dirty = new HashSet<Vector2Int>();
         readonly Queue<Vector2Int> restyle = new Queue<Vector2Int>();
         readonly List<Vector2Int> loadOrder = new List<Vector2Int>();
         readonly List<Vector2Int> toUnload = new List<Vector2Int>();
-        readonly MeshData meshData = new MeshData(), waterData = new MeshData();
-        Material material, water;
+        readonly MeshData meshData = new MeshData(), waterData = new MeshData(), lavaData = new MeshData(), deepData = new MeshData();
+        Material material, water, lava;
         int viewRadius;
 
         public VoxelWorld World { get; private set; }
@@ -54,6 +64,7 @@ namespace MinerBuilder
             OpenWorld();
             material = new Material(blockMaterial) { mainTexture = Atlas.Texture };
             water = new Material(waterMaterial) { mainTexture = Atlas.Texture };
+            lava = new Material(lavaMaterial) { mainTexture = Atlas.Texture };
         }
 
         void SetViewRadius(int chunks)
@@ -129,6 +140,7 @@ namespace MinerBuilder
             foreach (ChunkView view in views.Values) DestroyMeshes(view);
             Destroy(material);
             Destroy(water);
+            Destroy(lava);
             Destroy(Atlas.Texture);
         }
 
@@ -150,6 +162,36 @@ namespace MinerBuilder
             Vector2Int center = ViewerChunk();
             Load(center);
             Unload(center);
+            ShowDeep(center);
+        }
+
+        void ShowDeep(Vector2Int center)
+        {
+            bool below = viewer.position.y < ChunkMesher.DeepTop + DeepMargin;
+            foreach (KeyValuePair<Vector2Int, ChunkView> view in views)
+            {
+                GameObject deep = view.Value.Deep.gameObject;
+                bool show = below || (view.Key - center).sqrMagnitude <= DeepRadius * DeepRadius;
+                if (deep.activeSelf != show) deep.SetActive(show);
+            }
+        }
+
+        /// <summary>Lists the places with lava nearest to a point, up to <paramref name="most"/> of them.</summary>
+        public void FindLava(Vector3 point, float distance, int most, List<Vector3> into)
+        {
+            into.Clear();
+            Vector3Int block = Vector3Int.FloorToInt(point);
+            Vector2Int center = VoxelWorld.ChunkOf(block.x, block.z);
+            int reach = Mathf.CeilToInt(distance / Chunk.Size);
+            for (int z = -reach; z <= reach; z++)
+            for (int x = -reach; x <= reach; x++)
+            {
+                if (!views.TryGetValue(center + new Vector2Int(x, z), out ChunkView view)) continue;
+                foreach (Vector3 spot in view.Glow)
+                    if ((spot - point).sqrMagnitude < distance * distance) into.Add(spot);
+            }
+            into.Sort((a, b) => (a - point).sqrMagnitude.CompareTo((b - point).sqrMagnitude));
+            if (into.Count > most) into.RemoveRange(most, into.Count - most);
         }
 
         Vector2Int ViewerChunk()
@@ -191,6 +233,7 @@ namespace MinerBuilder
         {
             var view = new ChunkView { Land = CreatePart($"Chunk {coord.x},{coord.y}", transform, material) };
             view.Land.transform.localPosition = new Vector3(coord.x * Chunk.Size, 0f, coord.y * Chunk.Size);
+            view.Deep = CreatePart("Deep", view.Land.transform, material);
             Rebuild(coord, view);
             return view;
         }
@@ -210,19 +253,32 @@ namespace MinerBuilder
         {
             if (view.Land != null) Destroy(view.Land.sharedMesh);
             if (view.Water != null) Destroy(view.Water.sharedMesh);
+            if (view.Deep != null) Destroy(view.Deep.sharedMesh);
+            if (view.Lava != null) Destroy(view.Lava.sharedMesh);
         }
 
         void Rebuild(Vector2Int coord, ChunkView view)
         {
-            ChunkMesher.Build(World, Looks, coord, meshData, waterData);
+            ChunkMesher.Build(World, Looks, coord, meshData, waterData, lavaData, deepData);
             meshData.CopyTo(view.Land.sharedMesh);
-            if (view.Water == null)
+            deepData.CopyTo(view.Deep.sharedMesh);
+            ShowLiquid(waterData, ref view.Water, "Water", view.Land.transform, water);
+            ShowLiquid(lavaData, ref view.Lava, "Lava", view.Deep.transform, lava);
+
+            Underground.FindGlow(lavaData, view.Glow);
+            Vector3 corner = view.Land.transform.position;
+            for (int i = 0; i < view.Glow.Count; i++) view.Glow[i] += corner;
+        }
+
+        static void ShowLiquid(MeshData data, ref MeshFilter part, string label, Transform parent, Material look)
+        {
+            if (part == null)
             {
-                if (waterData.Vertices.Count == 0) return;
-                view.Water = CreatePart("Water", view.Land.transform, water);
-                view.Water.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+                if (data.Vertices.Count == 0) return;
+                part = CreatePart(label, parent, look);
+                part.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
             }
-            waterData.CopyTo(view.Water.sharedMesh);
+            data.CopyTo(part.sharedMesh);
         }
 
         void OnCurrentLookChanged()

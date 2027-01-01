@@ -45,7 +45,7 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
-        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(LandGenerator.Biomes, LandGenerator.Regions)] byte land)
+        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(LandGenerator.Biomes, LandGenerator.Regions, LandGenerator.HollowRegions)] byte land)
         {
             var a = new VoxelWorld(LandGenerator.Create(land, 5, Biome.All).Generate);
             var b = new VoxelWorld(LandGenerator.Create(land, 5, Biome.All).Generate);
@@ -102,7 +102,7 @@ namespace MinerBuilder.Tests
         {
             for (int seed = 1; seed <= 20; seed++)
             {
-                var terrain = new Landscape(seed);
+                var terrain = new Landscape(seed, hollow: true);
                 var world = new VoxelWorld(terrain.Generate);
                 Assert.AreEqual(Region.Meadow, terrain.RegionAt(0, 0));
                 Assert.Contains(world.GetBlock(new Vector3Int(0, world.SurfaceY(0, 0) - 1, 0)), new[] { Blocks.Grass, Blocks.DaisyGrass, Blocks.LavenderGrass });
@@ -118,7 +118,7 @@ namespace MinerBuilder.Tests
         [Test]
         public void Landscape_WaterNeverStandsNextToAir()
         {
-            var terrain = new Landscape(4);
+            var terrain = new Landscape(4, hollow: true);
             var world = new VoxelWorld(terrain.Generate);
             var wet = new HashSet<Region>();
             for (int z = -320; z < 320; z += 2)
@@ -132,6 +132,251 @@ namespace MinerBuilder.Tests
                     if (side != Vector3Int.up) Assert.AreNotEqual(Blocks.Air, world.GetBlock(spot + side), $"{spot} {side}");
             }
             Assert.AreEqual(5, wet.Count, "every region has water");
+        }
+
+        /// <summary>Calls back with every block underground in a square of land around the start.</summary>
+        static void ForEachUnderground(VoxelWorld world, int reach, System.Action<Vector3Int, ushort> visit)
+        {
+            for (int z = -reach; z < reach; z++)
+            for (int x = -reach; x < reach; x++)
+            for (int y = 1; y < TerrainGenerator.AddedDepth; y++)
+                visit(new Vector3Int(x, y, z), world.GetBlock(x, y, z));
+        }
+
+        [Test]
+        public void Caves_AreHollowWithLavaThatNeverStandsNextToAir([Values(4, 11)] int seed)
+        {
+            var world = new VoxelWorld(new Landscape(seed, hollow: true).Generate);
+            int open = 0, all = 0, lava = 0, lakes = 0;
+            ForEachUnderground(world, 96, (spot, block) =>
+            {
+                all++;
+                if (block == Blocks.Air) open++;
+                Assert.AreNotEqual(Blocks.Water, block);
+                if (block != Blocks.Lava) return;
+                lava++;
+                if (spot.y > Caves.LavaLevel) lakes++;
+                Assert.LessOrEqual(spot.y, Caves.HighestLake);
+                foreach (Vector3Int side in ChunkMesher.Directions)
+                    if (side != Vector3Int.up) Assert.AreNotEqual(Blocks.Air, world.GetBlock(spot + side), $"{spot} {side}");
+            });
+            Assert.Greater(open, all * 0.03f);
+            Assert.Less(open, all * 0.15f);
+            Assert.Greater(lakes, 1000);
+            Assert.Greater(lava, lakes, "there is more at the bottom of the world");
+            for (int x = -50; x < 50; x++) Assert.AreEqual(Blocks.Bedrock, world.GetBlock(x, 0, x));
+        }
+
+        [Test]
+        public void Caves_LeaveWorldsFromBeforeAlone()
+        {
+            var world = new VoxelWorld(LandGenerator.Create(LandGenerator.Regions, 4, Biome.All).Generate);
+            ForEachUnderground(world, 48, (spot, block) => Assert.IsTrue(Blocks.Get(block).Solid, $"{spot}"));
+        }
+
+        [Test]
+        public void Caves_OpenInPlacesButNotAtTheStart()
+        {
+            int openings = 0;
+            for (int seed = 1; seed <= 4; seed++)
+            {
+                var hollow = new VoxelWorld(new Landscape(seed, hollow: true).Generate);
+                var solid = new VoxelWorld(new Landscape(seed, hollow: false).Generate);
+                for (int z = -150; z < 150; z += 2)
+                for (int x = -150; x < 150; x += 2)
+                {
+                    bool same = hollow.SurfaceY(x, z) >= solid.SurfaceY(x, z) - 3;
+                    if (x * x + z * z < 28 * 28) Assert.IsTrue(same, $"seed {seed} {x} {z}");
+                    if (!same) openings++;
+                }
+            }
+            Assert.Greater(openings, 100);
+        }
+
+        [Test]
+        public void Trees_NeverFloatOverACave()
+        {
+            for (int seed = 1; seed <= 3; seed++)
+            {
+                var world = new VoxelWorld(new Landscape(seed, hollow: true).Generate);
+                int trunks = 0;
+                for (int z = -200; z < 200; z++)
+                for (int x = -200; x < 200; x++)
+                for (int y = TerrainGenerator.AddedDepth + 15; y < TerrainGenerator.AddedDepth + 90; y++)
+                {
+                    if (world.GetBlock(x, y, z) != Blocks.Log || world.GetBlock(x, y - 1, z) == Blocks.Log) continue;
+                    trunks++;
+                    Assert.AreNotEqual(Blocks.Air, world.GetBlock(x, y - 1, z), $"seed {seed} {x} {y} {z}");
+                }
+                Assert.Greater(trunks, 100);
+            }
+        }
+
+        [Test]
+        public void Mineshafts_CanBeWalkedFromTheSurfaceToAChest()
+        {
+            int mines = 0, chests = 0;
+            for (int seed = 1; seed <= 8; seed++)
+            {
+                var land = new Landscape(seed, hollow: true);
+                var world = new VoxelWorld(land.Generate);
+                Vector3Int? found = land.Mines.EntranceOf(Vector2Int.zero);
+                Assert.IsNotNull(found, $"seed {seed} has no mine near the start");
+                mines++;
+                Vector3Int entrance = found.Value;
+                Assert.IsFalse(world.IsSolid(entrance.x, entrance.y, entrance.z));
+                Assert.Less(world.SurfaceY(entrance.x, entrance.z) - entrance.y, 7, "only the roof over the stairs is above it");
+
+                // Goes wherever a player can: one up with a jump, or down by falling a little.
+                bool Fits(Vector3Int feet) => !world.IsSolid(feet.x, feet.y, feet.z) && !world.IsSolid(feet.x, feet.y + 1, feet.z);
+                var seen = new HashSet<Vector3Int> { entrance };
+                var next = new Queue<Vector3Int>(seen);
+                int lowest = entrance.y;
+                bool chest = false;
+                while (next.Count > 0)
+                {
+                    Vector3Int feet = next.Dequeue();
+                    lowest = Mathf.Min(lowest, feet.y);
+                    for (int side = 2; side < 6; side++)
+                    {
+                        Vector3Int to = feet + ChunkMesher.Directions[side];
+                        if (Mathf.Abs(to.x - entrance.x) > 110 || Mathf.Abs(to.z - entrance.z) > 110) continue;
+                        chest |= world.GetBlock(to) == Blocks.Chest;
+                        if (!Fits(to) && Fits(feet + Vector3Int.up)) to += Vector3Int.up;
+                        if (!Fits(to)) continue;
+                        int fall = 0;
+                        while (fall < 4 && Fits(to + Vector3Int.down)) { to += Vector3Int.down; fall++; }
+                        // Stays below ground.
+                        if (to.y > entrance.y || fall == 4 || world.IsLiquid(to) || !seen.Add(to)) continue;
+                        next.Enqueue(to);
+                    }
+                }
+                Assert.Less(lowest, entrance.y - 15, $"seed {seed}");
+                if (chest) chests++;
+            }
+            Assert.GreaterOrEqual(chests, mines / 2);
+        }
+
+        [Test]
+        public void Mineshafts_ChestsHoldTheSameThingsEveryTime()
+        {
+            var a = new VoxelWorld(new Landscape(3, hollow: true).Generate);
+            var b = new VoxelWorld(new Landscape(3, hollow: true).Generate);
+            int chests = 0;
+            for (int z = -250; z < 250; z++)
+            for (int x = -250; x < 250; x++)
+            for (int y = Caves.HighestLake; y < TerrainGenerator.AddedDepth + 90; y++)
+            {
+                var spot = new Vector3Int(x, y, z);
+                if (a.GetBlock(spot) != Blocks.Chest) continue;
+                chests++;
+                Assert.IsTrue(a.IsSolid(x, y - 1, z), "it stands on something");
+                Inventory one = a.GetContainer(spot), two = b.GetContainer(spot);
+                int items = 0;
+                for (int i = 0; i < one.Size; i++)
+                {
+                    Assert.AreEqual(one[i], two[i]);
+                    if (!one[i].IsEmpty) items++;
+                }
+                Assert.Greater(items, 0);
+            }
+            Assert.Greater(chests, 3);
+            Assert.AreEqual(0, a.Unsaved.Count, "looking at them changes nothing");
+        }
+
+        /// <summary>Stone with a pool of lava three deep next to one of water, with a wall one block thick between them.</summary>
+        static VoxelWorld LavaWorld()
+        {
+            VoxelWorld world = PoolWorld();
+            for (int y = 7; y < 10; y++)
+            for (int z = 2; z < 8; z++)
+            for (int x = 9; x < 14; x++)
+                world.SetBlock(new Vector3Int(x, y, z), Blocks.Lava);
+            return world;
+        }
+
+        [Test]
+        public void Lava_RunsLikeWaterAndTurnsToStoneWhereTheyMeet()
+        {
+            VoxelWorld world = LavaWorld();
+            var behind = new Vector3Int(14, 8, 4);
+            world.SetBlock(behind + Vector3Int.down, Blocks.Air);
+            world.SetBlock(behind, Blocks.Air);
+            Assert.AreEqual(Blocks.Lava, world.GetBlock(behind));
+            Assert.AreEqual(Blocks.Lava, world.GetBlock(behind + Vector3Int.down));
+            Assert.IsFalse(world.IsWater(behind));
+
+            var wall = new Vector3Int(8, 8, 4);
+            world.SetBlock(wall, Blocks.Air);
+            Assert.AreEqual(Blocks.Stone, world.GetBlock(wall), "between the two");
+
+            // Water that runs down onto lava.
+            world.SetBlock(new Vector3Int(8, 9, 2), Blocks.Stone);
+            for (int y = 3; y < 7; y++) world.SetBlock(new Vector3Int(4, y, 1), y == 3 ? Blocks.Lava : Blocks.Air);
+            world.SetBlock(new Vector3Int(4, 7, 1), Blocks.Air);
+            Assert.AreEqual(Blocks.Water, world.GetBlock(new Vector3Int(4, 5, 1)));
+            Assert.AreEqual(Blocks.Stone, world.GetBlock(new Vector3Int(4, 4, 1)));
+            Assert.AreEqual(Blocks.Lava, world.GetBlock(new Vector3Int(4, 3, 1)));
+        }
+
+        [Test]
+        public void Lava_BurnsDropsAndHoldsThePlayer()
+        {
+            VoxelWorld world = LavaWorld();
+            Assert.AreEqual(1.8f, VoxelPhysics.LavaDepth(world, BodyAt(11.5f, 7f, 4.5f)), 0.001f);
+            Assert.AreEqual(0f, VoxelPhysics.WaterDepth(world, BodyAt(11.5f, 7f, 4.5f)));
+            Assert.AreEqual(0f, VoxelPhysics.LavaDepth(world, BodyAt(4.5f, 7f, 4.5f)));
+            Assert.AreEqual(Blocks.Lava, VoxelPhysics.LiquidAt(world, new Vector3(11.5f, 8.5f, 4.5f)));
+            Assert.AreEqual(Blocks.Air, VoxelPhysics.LiquidAt(world, new Vector3(11.5f, 9.95f, 4.5f)));
+
+            int burned = 0;
+            world.Drops.Burned += _ => burned++;
+            world.Drops.Add(new ItemStack(Blocks.Sand, 1), new Vector3(11.5f, 12f, 4.5f), Vector3.zero);
+            world.Drops.Add(new ItemStack(Blocks.Sand, 1), new Vector3(4.5f, 12f, 4.5f), Vector3.zero);
+            var far = new Bounds(new Vector3(20f, 12f, 4f), Vector3.one);
+            for (int i = 0; i < 200; i++) world.Drops.Tick(0.02f, far, new Inventory(1));
+            Assert.AreEqual(1, burned);
+            Assert.AreEqual(1, world.Drops.All.Count);
+            Assert.Less(world.Drops.All[0].Position.x, 8f);
+        }
+
+        [Test]
+        public void Lava_HasAMeshOfItsOwnAndGlows()
+        {
+            VoxelWorld world = LavaWorld();
+            MeshData mesh = new MeshData(), water = new MeshData(), lava = new MeshData(), deep = new MeshData(), whole = new MeshData();
+            ChunkMesher.Build(world, new BlockLooks(), Vector2Int.zero, mesh, water, lava, deep);
+            ChunkMesher.Build(world, new BlockLooks(), Vector2Int.zero, whole);
+            Assert.AreEqual(30 * 4, lava.Vertices.Count, "only the surface shows");
+            Assert.AreEqual(36 * 4, water.Vertices.Count);
+            Assert.AreEqual(0, mesh.Vertices.Count, "all of this is far below");
+            Assert.AreEqual(whole.Vertices.Count, deep.Vertices.Count);
+
+            var glow = new List<Vector3>();
+            Underground.FindGlow(lava, glow);
+            Assert.Greater(glow.Count, 0);
+            Assert.LessOrEqual(glow.Count, 4);
+            foreach (Vector3 spot in glow) Assert.AreEqual(Blocks.Air, world.GetBlock(Vector3Int.FloorToInt(spot)));
+        }
+
+        [Test]
+        public void Underground_IsDarkOnlyUnderEnoughGround()
+        {
+            var world = new VoxelWorld((chunk, coord) =>
+            {
+                for (int y = 0; y < 60; y++)
+                for (int z = 0; z < Chunk.Size; z++)
+                for (int x = 0; x < Chunk.Size; x++)
+                    chunk[x, y, z] = Blocks.Stone;
+            });
+            for (int z = -2; z <= 2; z++)
+            for (int x = -2; x <= 2; x++)
+                world.GetChunk(new Vector2Int(x, z));
+            Assert.AreEqual(0f, Underground.Darkness(world, new Vector3(0.5f, 61.6f, 0.5f)));
+            Assert.AreEqual(1f, Underground.Darkness(world, new Vector3(0.5f, 20f, 0.5f)));
+            // An open pit next to it lets light in.
+            for (int y = 15; y < 60; y++) world.SetBlock(new Vector3Int(10, y, 0), Blocks.Air);
+            Assert.AreEqual(0f, Underground.Darkness(world, new Vector3(0.5f, 20f, 0.5f)));
         }
 
         /// <summary>Stone with a pool of water three deep, its top layer at y = 9.</summary>
@@ -1478,7 +1723,8 @@ namespace MinerBuilder.Tests
                 if (block.IsMachine) Assert.Contains($"{block.Name.ToLowerInvariant()}_loop", names.ToList());
             }
             foreach (string name in new[] { "chisel", "pickup", "throw", "tool_break", "click", "slot", "craft", "chest_open", "chest_close",
-                "pipe_switch", "wind_loop", "cave_loop", "bird", "water_splash", "water_swim", "water_out" }) Assert.Contains(name, names.ToList());
+                "pipe_switch", "wind_loop", "cave_loop", "bird", "water_splash", "water_swim", "water_out",
+                "lava_loop", "lava_burn" }) Assert.Contains(name, names.ToList());
         }
 
         [Test]
