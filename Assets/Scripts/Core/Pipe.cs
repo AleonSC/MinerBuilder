@@ -87,6 +87,8 @@ namespace MinerBuilder
                 };
                 if (hasFilter && reader.ReadBoolean()) item.Target = ReadPosition(reader);
                 if (item.From > 5 || item.To < PipeItem.Undecided || item.To > 5) throw new InvalidDataException("The chunk file is damaged.");
+                ItemStack loose = item.Stack.TakeLooseBits();
+                if (item.Stack.IsEmpty) item.Stack = loose;
                 if (!item.Stack.IsEmpty) pipe.Items.Add(item);
             }
 

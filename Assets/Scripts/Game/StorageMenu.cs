@@ -216,9 +216,9 @@ namespace MinerBuilder
             else slot.Inventory.MovePart(slot.Index, Carried, 0, int.MaxValue);
         }
 
-        void PutOne(ItemSlot slot) => Carried.MovePart(0, slot.Inventory, slot.Index, CarvedBlock.Volume);
+        void PutOne(ItemSlot slot) => Carried.MovePart(0, slot.Inventory, slot.Index, Blocks.Get(Carried[0].Id).Unit);
 
-        static int HalfOf(ItemStack stack) => stack.Count < 2 ? stack.Voxels : (stack.Count + 1) / 2 * CarvedBlock.Volume;
+        static int HalfOf(ItemStack stack) => stack.Count < 2 ? stack.Voxels : (stack.Count + 1) / 2 * Blocks.Get(stack.Id).Unit;
 
         bool HoldsItems(ItemSlot slot) => slot != resultSlot && slot.Inventory != book && slot.Inventory != filterView;
 
@@ -240,7 +240,7 @@ namespace MinerBuilder
         {
             if (RectTransformUtility.RectangleContainsScreenPoint(panel, data.position, data.pressEventCamera)) return;
             ItemStack thrown = Carried[0];
-            if (data.button == PointerEventData.InputButton.Right) thrown.Voxels = Mathf.Min(thrown.Voxels, CarvedBlock.Volume);
+            if (data.button == PointerEventData.InputButton.Right) thrown.Voxels = Mathf.Min(thrown.Voxels, Blocks.Get(thrown.Id).Unit);
             if (!thrown.IsEmpty && Carried.TakeVoxels(0, thrown.Voxels)) interactor.Throw(thrown);
         }
 
@@ -486,11 +486,8 @@ namespace MinerBuilder
 
         static string Describe(ItemStack stack)
         {
-            string text = Blocks.Get(stack.Id).Name;
-            if (Blocks.Get(stack.Id).Uses > 0) return $"{text}, {stack.UsesLeft} uses left";
-            if (stack.Count > 0) text += $", {stack.Count}";
-            if (stack.Loose > 0) text += $", {stack.Loose:N0} loose {(stack.Loose == 1 ? "voxel" : "voxels")}";
-            return text;
+            BlockType type = Blocks.Get(stack.Id);
+            return type.Uses > 0 ? $"{type.Name}, {stack.UsesLeft} uses left" : $"{type.Name}, {stack.Count:N0}";
         }
     }
 }

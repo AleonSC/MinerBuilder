@@ -124,13 +124,13 @@ namespace MinerBuilder
             {
                 ItemDrop into = near[i];
                 if (into.Stack.IsEmpty) continue;
-                int most = Blocks.Get(into.Stack.Id).MaxStack;
-                for (int j = i + 1; j < near.Count && most > 1; j++)
+                BlockType type = Blocks.Get(into.Stack.Id);
+                for (int j = i + 1; j < near.Count && type.MaxStack > 1; j++)
                 {
                     ItemDrop drop = near[j];
                     if (drop.Stack.IsEmpty || drop.Stack.Id != into.Stack.Id) continue;
                     if ((drop.Position - into.Position).sqrMagnitude > JoinDistance * JoinDistance) continue;
-                    if (into.Stack.Voxels + drop.Stack.Voxels > most * CarvedBlock.Volume) continue;
+                    if (into.Stack.Voxels + drop.Stack.Voxels > type.MaxStack * type.Unit) continue;
                     into.Stack.Voxels += drop.Stack.Voxels;
                     into.Wait = Mathf.Max(into.Wait, drop.Wait);
                     drop.Stack = default;

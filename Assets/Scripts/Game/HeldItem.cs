@@ -62,7 +62,7 @@ namespace MinerBuilder
             raised = 0f;
             meshData.Clear();
             // Seen from behind, so the head of a tool points forward and to the left.
-            if (model != null && Blocks.Get(held.Id).IsItem) meshData.Append(model, Vector3.zero, PictureSize, -110f);
+            if (model != null && Blocks.Get(held.Id).IsPicture) meshData.Append(model, Vector3.zero, PictureSize, -110f);
             else if (model != null) meshData.Append(model, Vector3.zero, BlockSize, 35f);
             meshData.CopyTo(mesh);
         }

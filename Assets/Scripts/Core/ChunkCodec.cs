@@ -173,6 +173,7 @@ namespace MinerBuilder
                     {
                         Inventory container = chunk.GetContainer(x, y, z);
                         for (int i = 0; container != null && i < Mathf.Min(stored.Length, container.Size); i++) container.Set(i, stored[i]);
+                        container?.SplitLooseBits();
                     }
                     if (pipes.TryGetValue(cell, out Pipe pipe) && Blocks.Get(chunk[x, y, z]).IsPipe) chunk.SetPipe(x, y, z, pipe);
                     if (machines.TryGetValue(cell, out var timers)) chunk.GetMachine(x, y, z)?.Restore(timers.Progress, timers.FuelLeft, timers.FuelTotal);

@@ -5,7 +5,7 @@ using UnityEngine.EventSystems;
 namespace MinerBuilder
 {
     /// <summary>
-    /// One inventory slot on screen: icon, count and a bar for loose voxels or wear. It only reports what the
+    /// One inventory slot on screen: icon, count and a bar for wear. It only reports what the
     /// mouse does. Whoever listens decides what that means.
     /// </summary>
     public sealed class ItemSlot : MonoBehaviour, IPointerDownHandler, IPointerEnterHandler, IPointerExitHandler,
@@ -14,7 +14,7 @@ namespace MinerBuilder
         UnityEngine.UI.Image frame;
         BlockIcon icon;
         UnityEngine.UI.Text count;
-        RectTransform looseBar;
+        RectTransform wearBar;
 
         public event Action<ItemSlot, PointerEventData> Pressed, DragEnded, Dropped;
         public event Action<ItemSlot> Entered, Left;
@@ -44,11 +44,11 @@ namespace MinerBuilder
             Ui.Stretch(back, 4f);
             slot.icon = Ui.Add<BlockIcon>("Icon", frame.transform, Ui.Center, Vector2.zero, Vector2.one * (size * 0.75f));
 
-            // How much of another whole block the loose voxels make, or how much is left of a tool.
-            slot.looseBar = Ui.AddImage("Loose", back, Ui.Bottom, Vector2.zero, Vector2.zero, Ui.Accent).rectTransform;
-            Ui.Stretch(slot.looseBar, 0f);
-            slot.looseBar.anchorMax = Vector2.zero;
-            slot.looseBar.offsetMax = new Vector2(0f, 5f);
+            // How much is left of a tool.
+            slot.wearBar = Ui.AddImage("Wear", back, Ui.Bottom, Vector2.zero, Vector2.zero, Ui.Accent).rectTransform;
+            Ui.Stretch(slot.wearBar, 0f);
+            slot.wearBar.anchorMax = Vector2.zero;
+            slot.wearBar.offsetMax = new Vector2(0f, 5f);
 
             slot.count = Ui.AddShadowText("Count", frame.transform, Ui.Center, Vector2.zero, Vector2.zero, 22, TextAnchor.LowerRight);
             Ui.Stretch(slot.count.rectTransform, 6f);
@@ -73,9 +73,11 @@ namespace MinerBuilder
         public void Show(ItemStack stack, BlockAtlas atlas, BlockLook look)
         {
             icon.enabled = !stack.IsEmpty;
-            count.text = stack.Count == 0 || Blocks.Get(stack.Id).MaxStack == 1 ? "" : stack.Count.ToString();
-            looseBar.gameObject.SetActive(stack.Loose > 0);
-            looseBar.anchorMax = new Vector2(stack.Loose / (float)CarvedBlock.Volume, 0f);
+            BlockType type = Blocks.Get(stack.Id);
+            count.text = stack.Count == 0 || type.MaxStack == 1 ? ""
+                : stack.Count >= 10000 ? $"{stack.Count / 1000}k" : stack.Count.ToString();
+            wearBar.gameObject.SetActive(type.Uses > 0 && stack.Voxels < CarvedBlock.Volume);
+            wearBar.anchorMax = new Vector2(stack.Voxels / (float)CarvedBlock.Volume, 0f);
             if (!stack.IsEmpty) icon.Show(atlas, stack.Id, look);
         }
 

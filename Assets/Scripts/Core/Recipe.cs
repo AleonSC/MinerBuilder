@@ -22,6 +22,8 @@ namespace MinerBuilder
             Pickaxe(Blocks.IronPickaxe, Blocks.Iron),
             Axe(Blocks.IronAxe, Blocks.Iron),
             Shovel(Blocks.IronShovel, Blocks.Iron),
+            Chisel(Blocks.StoneChisel, Blocks.Stone),
+            Chisel(Blocks.IronChisel, Blocks.Iron),
             new Recipe(new ItemStack(Blocks.Chest, 1), "PPP/P P/PPP", ('P', Blocks.Planks)),
             new Recipe(new ItemStack(Blocks.Furnace, 1), "SSS/S S/SSS", ('S', Blocks.Stone)),
             new Recipe(new ItemStack(Blocks.Pipe, 8), "SS", ('S', Blocks.Stone)),
@@ -62,6 +64,8 @@ namespace MinerBuilder
         static Recipe Pickaxe(ushort makes, ushort head) => Tool(makes, "HHH/ S / S ", head);
         static Recipe Axe(ushort makes, ushort head) => Tool(makes, "HH/HS/ S", head);
         static Recipe Shovel(ushort makes, ushort head) => Tool(makes, "H/S/S", head);
+
+        static Recipe Chisel(ushort makes, ushort head) => Tool(makes, "H/S", head);
 
         static Recipe Tool(ushort makes, string shape, ushort head) =>
             new Recipe(new ItemStack(makes, 1), shape, ('H', head), ('S', Blocks.Stick));

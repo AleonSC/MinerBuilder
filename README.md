@@ -12,8 +12,7 @@ Open the folder in Unity Hub, open `Assets/Scenes/Game.unity`, press Play.
 | 1-9 or scroll | Pick a hotbar slot |
 | E | Inventory and crafting |
 | Q | Throw one of what you hold |
-| C | Take out or put away the chisel |
-| R | Change the chisel's size |
+| R | Change how many bits you cut or place at once |
 | F | Change how blocks look |
 | Esc | Pause, save and switch worlds |
 
@@ -44,6 +43,7 @@ Click a recipe on the right to lay it out, then click the result. Shift + click 
 | Crafting table | 4 planks | No |
 | Pickaxe or axe | 3 planks, stone or iron and 2 sticks | Yes |
 | Shovel | 1 plank, stone or iron and 2 sticks | Yes |
+| Chisel | 1 stone or iron and 1 stick | No |
 | Chest | 8 planks | Yes |
 | Furnace | 8 stone | Yes |
 | 8 pipes | 2 stone | No |
@@ -57,6 +57,7 @@ Click a recipe on the right to lay it out, then click the result. Shift + click 
 | Pickaxe | Stone, ores, machines, pipes |
 | Axe | Wood, leaves, chests |
 | Shovel | Dirt, grass, sand |
+| Chisel | Cutting bits. Stone lasts 512 cuts, iron 2,048 and cuts faster |
 
 | Material | Speed | Uses |
 |---|---|---|
@@ -66,11 +67,18 @@ Click a recipe on the right to lay it out, then click the result. Shift + click 
 
 Stone and coal ore drop nothing without a pickaxe. Iron ore needs a stone pickaxe or better. The bar under a tool shows how much is left of it.
 
-## Voxels
+## Chiselled blocks
 
-Every block is made of 16x16x16 voxels, one per texture pixel. With the chisel out, left mouse cuts voxels and right mouse adds voxels of the block in your hand. It works on cubes 1, 2, 4 or 8 voxels wide.
+Every block is made of 16x16x16 voxels, called bits, one per texture pixel. There are two ways to make a chiselled block:
 
-Cut voxels go into your inventory, and 4,096 of them make a whole block again. The yellow bar under a slot shows how close you are to the next one. To chisel stone or ore you need the right pickaxe somewhere in your inventory. Chiselling doesn't wear it. You walk up anything half a block high or lower without jumping.
+- **Cut one:** hold a chisel and left-click any normal block. The bits go into your inventory.
+- **Build one:** hold bits and right-click anywhere. They don't need a chisel or a block that is already cut.
+
+Press R to work on cubes 1, 2, 4, 8 or 16 bits wide. 16 is a whole block: it cuts one into 4,096 bits, or turns 4,096 bits back into a normal block.
+
+- Mining a chiselled block drops its bits.
+- Chests, machines, pipes, crafting tables and bedrock can't be chiselled.
+- You walk up anything half a block high or lower without jumping.
 
 ## Chests
 
@@ -79,7 +87,6 @@ Place a chest and right-click it to open it. It has 27 slots.
 - Shift + click a pile to move it to the other side.
 - Hold Shift to place a block against a chest, a machine, a sorting pipe or a pipe's end instead of using it.
 - Mining a chest spills everything in it on the ground.
-- Chests can't be chiselled.
 
 ## Pipes
 
@@ -91,7 +98,7 @@ Pipes join up with every pipe and chest next to them.
 - Each ring takes out two blocks a second, and items go to the nearest chest with room.
 - Nothing is taken out unless there is room for it somewhere on the line.
 - If a chest disappears while items are on their way to it, they look for another one or wait in the pipe.
-- Mining a pipe drops what was in it. Pipes can't be chiselled.
+- Mining a pipe drops what was in it.
 
 ### Sorting pipes
 
@@ -137,7 +144,7 @@ Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, s
 - `Assets/Resources/Blocks`: one folder per built-in style, each with one 16x16 PNG per block texture.
 - `Assets/Resources/Items`: one 16x16 PNG per item that isn't a block.
 
-**Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG to every style folder with Read/Write enabled and compression off.
+**Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG to every style folder with Read/Write enabled and compression off. Its bits are added by themselves.
 
 **Add a block that holds items:** also pass `slots:` in its `Define` line. Opening, saving, mining and pipes then work like with a chest.
 

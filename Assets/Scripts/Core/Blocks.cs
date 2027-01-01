@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace MinerBuilder
 {
-    public enum ToolKind { None, Pickaxe, Axe, Shovel }
+    public enum ToolKind { None, Pickaxe, Axe, Shovel, Chisel }
 
     /// <summary>What a kind of block or item is. One shared instance per kind.</summary>
     public sealed class BlockType
@@ -18,6 +18,12 @@ namespace MinerBuilder
         public bool Solid = true;
         /// <summary>True for things that can only be carried and used, not placed.</summary>
         public bool IsItem;
+        /// <summary>True for the loose voxels of a block, which are an item of their own.</summary>
+        public bool IsBits;
+        /// <summary>The block that bits come from. For everything else, the thing itself.</summary>
+        public ushort Material;
+        /// <summary>The item that chiselling this gives, or air if it can't be chiselled.</summary>
+        public ushort Bits;
         /// <summary>Item slots inside.</summary>
         public int Slots;
         /// <summary>True for blocks that work on the items inside. See <see cref="Machine"/>.</summary>
@@ -36,7 +42,8 @@ namespace MinerBuilder
         /// <summary>The lowest tier of that tool that gets anything out of it. 0 if bare hands will do.</summary>
         public int MinTier;
 
-        /// <summary>For tools, what they are, how good, how much faster than a hand and how many blocks they last.</summary>
+        /// <summary>For tools, what they are, how good, how much faster than a hand and how many blocks they last.
+        /// A chisel's speed is in cuts per second, and it lasts that many cuts.</summary>
         public ToolKind Tool;
         public int Tier;
         public float Speed;
@@ -45,9 +52,13 @@ namespace MinerBuilder
         public bool Mineable => Solid && Hardness >= 0f;
         /// <summary>True if it fills its whole space and hides what is behind it.</summary>
         public bool Opaque => Solid && !IsPipe;
+        /// <summary>True for items that look like a flat picture.</summary>
+        public bool IsPicture => IsItem && !IsBits;
+        /// <summary>Voxels in one of these. Bits are counted one by one.</summary>
+        public int Unit => IsBits ? 1 : CarvedBlock.Volume;
         public bool CanChisel => !IsItem && Slots == 0 && !IsPipe && !IsTable;
-        /// <summary>Most whole ones in one pile. Tools never share a slot, because each is worn differently.</summary>
-        public int MaxStack => Tool == ToolKind.None ? Inventory.MaxStack : 1;
+        /// <summary>Most of these in one pile. Tools never share a slot, because each is worn differently.</summary>
+        public int MaxStack => IsBits ? Inventory.MaxBits : Tool == ToolKind.None ? Inventory.MaxStack : 1;
 
         /// <summary>True if mining it with this in hand gives something.</summary>
         public bool DropsFor(BlockType held) => MinTier == 0 || (held.Tool == MinedWith && held.Tier >= MinTier);
@@ -59,7 +70,7 @@ namespace MinerBuilder
     /// <summary>
     /// Every block and item in the game. To add a block: add an id, add a Define line, and drop a 16x16 PNG
     /// with the texture's name into each style folder in Assets/Resources/Blocks. To add an item: add an id
-    /// and a DefineItem line, and drop its PNG into Assets/Resources/Items.
+    /// and a DefineItem line, and drop its PNG into Assets/Resources/Items. Bits are added by themselves.
     /// </summary>
     public static class Blocks
     {
@@ -88,6 +99,7 @@ namespace MinerBuilder
         public const ushort WoodenPickaxe = 21, WoodenAxe = 22, WoodenShovel = 23;
         public const ushort StonePickaxe = 24, StoneAxe = 25, StoneShovel = 26;
         public const ushort IronPickaxe = 27, IronAxe = 28, IronShovel = 29;
+        public const ushort StoneChisel = 30, IronChisel = 31;
         /// <summary>Marks a place that holds a <see cref="CarvedBlock"/>. Never an item.</summary>
         public const ushort Carved = ushort.MaxValue;
 
@@ -128,6 +140,13 @@ namespace MinerBuilder
             DefineTools(WoodenPickaxe, "Wooden", tier: 1, speed: 3f, uses: 64);
             DefineTools(StonePickaxe, "Stone", tier: 2, speed: 5f, uses: 128);
             DefineTools(IronPickaxe, "Iron", tier: 3, speed: 8f, uses: 256);
+            DefineTool(StoneChisel, "Stone", ToolKind.Chisel, tier: 2, speed: 5f, uses: 512);
+            DefineTool(IronChisel, "Iron", ToolKind.Chisel, tier: 3, speed: 8f, uses: 2048);
+
+            // These go last, so their ids are free to move when something is added above.
+            int count = types.Count;
+            for (ushort id = 1; id < count; id++)
+                if (types[id].CanChisel && types[id].Mineable) DefineBits(types[id]);
         }
 
         public static BlockType Get(ushort id) => id == Carved ? carved : types[id];
@@ -179,19 +198,35 @@ namespace MinerBuilder
         static void DefineTools(ushort first, string material, int tier, float speed, int uses)
         {
             for (ToolKind kind = ToolKind.Pickaxe; kind <= ToolKind.Shovel; kind++)
+                DefineTool((ushort)(first + (int)kind - 1), material, kind, tier, speed, uses);
+        }
+
+        static void DefineTool(ushort id, string material, ToolKind kind, int tier, float speed, int uses)
+        {
+            BlockType tool = DefineItem(id, $"{material} {kind}", $"{material}_{kind}".ToLowerInvariant());
+            tool.Tool = kind;
+            tool.Tier = tier;
+            tool.Speed = speed;
+            tool.Uses = uses;
+        }
+
+        static void DefineBits(BlockType block)
+        {
+            var id = (ushort)types.Count;
+            Add(new BlockType
             {
-                BlockType tool = DefineItem((ushort)(first + (int)kind - 1), $"{material} {kind}", $"{material}_{kind}".ToLowerInvariant());
-                tool.Tool = kind;
-                tool.Tier = tier;
-                tool.Speed = speed;
-                tool.Uses = uses;
-            }
+                Id = id, Name = block.Name + " Bits", Hardness = -1f, Solid = false, IsItem = true, IsBits = true, Drop = id,
+                Top = block.Top, Side = block.Side, Bottom = block.Bottom,
+            });
+            types[id].Material = block.Id;
+            block.Bits = id;
         }
 
         static void Add(BlockType type)
         {
             if (type.Id != types.Count)
                 throw new System.InvalidOperationException($"'{type.Name}' must be defined in id order.");
+            type.Material = type.Id;
             types.Add(type);
         }
 

@@ -5,14 +5,14 @@ using UnityEngine.InputSystem.Controls;
 
 namespace MinerBuilder
 {
-    /// <summary>Mines and places blocks, or chisels voxels, where the player is looking.</summary>
+    /// <summary>Mines and places blocks, or cuts and places bits, where the player is looking.</summary>
     public sealed class BlockInteractor : MonoBehaviour
     {
         public const int HotbarSize = 9;
         /// <summary>All slots the player has. The hotbar comes first.</summary>
         public const int InventorySize = HotbarSize * 4;
         const float RepeatInterval = 0.2f;
-        static readonly int[] ChiselSizes = { 1, 2, 4, 8 };
+        static readonly int[] ChiselSizes = { 1, 2, 4, 8, 16 };
 
         [SerializeField] WorldView worldView;
         [SerializeField] PlayerController player;
@@ -27,6 +27,7 @@ namespace MinerBuilder
         readonly System.Random random = new System.Random();
         Transform outline;
         float outlineSize;
+        bool outlineThin;
         int chiselIndex = 2;
         VoxelHit hit;
         bool aiming;
@@ -56,9 +57,12 @@ namespace MinerBuilder
         public string Refusal { get; private set; } = "";
         /// <summary>What right click does to the thing under the crosshair, if that isn't obvious. Otherwise empty.</summary>
         public string Hint { get; private set; } = "";
-        /// <summary>True while the mouse cuts and adds voxels instead of whole blocks.</summary>
-        public bool Chiselling { get; private set; }
-        /// <summary>Width in voxels of the cube the chisel cuts.</summary>
+        /// <summary>True while the player holds a chisel, so left click cuts bits instead of mining.</summary>
+        public bool Chiselling => Held.Tool == ToolKind.Chisel;
+        /// <summary>True while the player holds bits, which can be placed anywhere.</summary>
+        public bool PlacingBits => Held.IsBits;
+        BlockType Held => Blocks.Get(Inventory[SelectedSlot].Id);
+        /// <summary>Width in voxels of the cube that is cut or placed.</summary>
         public int ChiselSize => ChiselSizes[chiselIndex];
 
         void Start()
@@ -96,8 +100,7 @@ namespace MinerBuilder
             {
                 SelectSlot(mouse, keyboard);
                 if (keyboard.qKey.wasPressedThisFrame) ThrowOne();
-                if (keyboard.cKey.wasPressedThisFrame) Chiselling = !Chiselling;
-                if (Chiselling && keyboard.rKey.wasPressedThisFrame) chiselIndex = (chiselIndex + 1) % ChiselSizes.Length;
+                if ((Chiselling || PlacingBits) && keyboard.rKey.wasPressedThisFrame) chiselIndex = (chiselIndex + 1) % ChiselSizes.Length;
             }
 
             outline.gameObject.SetActive(aiming);
@@ -107,16 +110,17 @@ namespace MinerBuilder
             if (!aiming || !(mouse.leftButton.isPressed || mouse.rightButton.isPressed)) Refusal = "";
             Mine(aiming && !Chiselling && mouse.leftButton.isPressed);
             if (!aiming) return;
-            if (!Chiselling)
+            if (Chiselling && Used(mouse.leftButton, 1f / Held.Speed))
             {
-                // Shift builds against a chest or a pipe's end instead of using it.
-                if (!mouse.rightButton.isPressed) rightButtonSpent = false;
-                if (mouse.rightButton.wasPressedThisFrame && !keyboard.leftShiftKey.isPressed) rightButtonSpent = UseBlock();
-                if (!rightButtonSpent && Used(mouse.rightButton)) Place();
+                Cut();
                 return;
             }
-            if (Used(mouse.leftButton)) Cut();
-            else if (Used(mouse.rightButton)) AddVoxels();
+            // Shift builds against a chest or a pipe's end instead of using it.
+            if (!mouse.rightButton.isPressed) rightButtonSpent = false;
+            if (mouse.rightButton.wasPressedThisFrame && !keyboard.leftShiftKey.isPressed) rightButtonSpent = UseBlock();
+            if (rightButtonSpent || !Used(mouse.rightButton, RepeatInterval)) return;
+            if (PlacingBits) PlaceBits();
+            else Place();
         }
 
         /// <summary>What is under the crosshair, if anything is in reach.</summary>
@@ -127,7 +131,7 @@ namespace MinerBuilder
         }
 
         /// <summary>The look given to blocks of this kind when they are placed.</summary>
-        public byte GetPlacingLook(ushort block) => placingLooks[block];
+        public byte GetPlacingLook(ushort block) => placingLooks[Blocks.Get(block).Material];
 
         public void SetPlacingLook(ushort block, byte look)
         {
@@ -146,10 +150,10 @@ namespace MinerBuilder
         }
 
         /// <summary>True when a button is pressed, then again at intervals while it is held.</summary>
-        bool Used(ButtonControl button)
+        bool Used(ButtonControl button, float interval)
         {
             if (!button.wasPressedThisFrame && (!button.isPressed || Time.time < nextUseTime)) return false;
-            nextUseTime = Time.time + RepeatInterval;
+            nextUseTime = Time.time + interval;
             return true;
         }
 
@@ -164,7 +168,7 @@ namespace MinerBuilder
             foreach (ushort id in counts.Keys)
                 if (!Blocks.Get(id).Mineable) return;
 
-            BlockType tool = Blocks.Get(Inventory[SelectedSlot].Id);
+            BlockType tool = Held;
             MiningProgress += Time.deltaTime / Blocks.Get(hit.Id).SecondsToMine(tool);
             if (MiningProgress >= 1f) Break(tool);
         }
@@ -172,12 +176,13 @@ namespace MinerBuilder
         void Break(BlockType tool)
         {
             VoxelHit broken = hit;
+            bool carved = worldView.World.GetBlock(broken.Block) == Blocks.Carved;
             MiningProgress = 0f;
             contents.Clear();
             foreach (KeyValuePair<ushort, int> count in counts)
             {
                 BlockType block = Blocks.Get(count.Key);
-                if (block.DropsFor(tool)) contents.Add(new ItemStack { Id = block.Drop, Voxels = count.Value });
+                if (block.DropsFor(tool)) contents.Add(new ItemStack { Id = carved ? block.Bits : block.Drop, Voxels = count.Value });
             }
             worldView.World.AddContents(broken.Block, contents);
             worldView.World.SetBlock(broken.Block, Blocks.Air);
@@ -203,7 +208,7 @@ namespace MinerBuilder
         void ThrowOne()
         {
             ItemStack held = Inventory[SelectedSlot];
-            held.Voxels = Mathf.Min(held.Voxels, CarvedBlock.Volume);
+            held.Voxels = Mathf.Min(held.Voxels, Held.Unit);
             if (Inventory.TakeVoxels(SelectedSlot, held.Voxels)) Throw(held);
         }
 
@@ -241,13 +246,13 @@ namespace MinerBuilder
         void ShowHint()
         {
             Hint = "";
-            if (Chiselling || !aiming) return;
+            if (Chiselling || PlacingBits || !aiming) return;
             int end = AimedPipeEnd();
             if (end >= 0)
                 Hint = worldView.World.PullsFrom(hit.Block, end) ? "Takes items out   Right click to put them in instead"
                     : "Puts items in   Right click to take them out instead";
             else if (Blocks.Get(hit.Id).IsSorter) Hint = DescribeFilter(worldView.World.GetPipe(hit.Block).Filter);
-            else if (Blocks.Get(hit.Id).Mineable && !Blocks.Get(hit.Id).DropsFor(Blocks.Get(Inventory[SelectedSlot].Id)))
+            else if (Blocks.Get(hit.Id).Mineable && !Blocks.Get(hit.Id).DropsFor(Held))
                 Hint = $"Drops nothing without {DescribeTool(Blocks.Get(hit.Id))}";
         }
 
@@ -289,21 +294,17 @@ namespace MinerBuilder
             Refusal = WhyNotCut(VoxelWorld.BlockOfVoxel(corner));
             if (Refusal != "") return;
             worldView.World.RemoveVoxels(corner, ChiselSize);
-            foreach (KeyValuePair<ushort, int> count in counts) Give(new ItemStack { Id = Blocks.Get(count.Key).Drop, Voxels = count.Value });
+            foreach (KeyValuePair<ushort, int> count in counts) Give(new ItemStack { Id = Blocks.Get(count.Key).Bits, Voxels = count.Value });
+            Inventory.Wear(SelectedSlot);
             Swung?.Invoke();
         }
 
-        void AddVoxels()
+        void PlaceBits()
         {
             ItemStack held = Inventory[SelectedSlot];
             Vector3Int corner = ChiselCorner(hit.Voxel + hit.Normal);
-            if (!Blocks.Get(held.Id).CanChisel)
-            {
-                Refusal = CantChisel(held.Id);
-                return;
-            }
-            if (held.IsEmpty || VoxelPhysics.Overlaps(player.Body, ToWorld(corner), ToWorld(ChiselSize))) return;
-            int used = worldView.World.AddVoxels(corner, ChiselSize, held.Id, placingLooks[held.Id], held.Voxels);
+            if (VoxelPhysics.Overlaps(player.Body, ToWorld(corner), ToWorld(ChiselSize))) return;
+            int used = worldView.World.AddVoxels(corner, ChiselSize, Held.Material, GetPlacingLook(held.Id), held.Voxels);
             if (used == 0) return;
             Inventory.TakeVoxels(SelectedSlot, used);
             Swung?.Invoke();
@@ -322,20 +323,8 @@ namespace MinerBuilder
             // Bedrock has no voxels to cut either.
             if (whole != Blocks.Carved && !Blocks.Get(whole).CanChisel) return CantChisel(whole);
             foreach (ushort id in counts.Keys)
-            {
-                BlockType block = Blocks.Get(id);
-                if (!block.Mineable) return CantChisel(id);
-                if (!HasToolFor(block)) return $"You need {DescribeTool(block)} to chisel {block.Name}";
-            }
+                if (Blocks.Get(id).Bits == Blocks.Air) return CantChisel(id);
             return "";
-        }
-
-        /// <summary>True if any slot has something that can mine this. Chiselling doesn't wear it.</summary>
-        bool HasToolFor(BlockType block)
-        {
-            for (int i = 0; i < Inventory.Size; i++)
-                if (block.DropsFor(Blocks.Get(Inventory[i].Id))) return true;
-            return false;
         }
 
         static string CantChisel(ushort id) => $"{Blocks.Get(id).Name} can't be chiselled";
@@ -352,12 +341,15 @@ namespace MinerBuilder
 
         void ShowOutline()
         {
-            float size = Chiselling ? ToWorld(ChiselSize) : 1f;
-            outline.position = Chiselling ? ToWorld(ChiselCorner(hit.Voxel)) : hit.Block;
-            if (size == outlineSize) return;
+            bool bits = Chiselling || PlacingBits;
+            float size = bits ? ToWorld(ChiselSize) : 1f;
+            // Bits show where they will go, a chisel what it will cut.
+            outline.position = !bits ? hit.Block : ToWorld(ChiselCorner(Chiselling ? hit.Voxel : hit.Voxel + hit.Normal));
+            if (size == outlineSize && bits == outlineThin) return;
             outlineSize = size;
+            outlineThin = bits;
 
-            float thickness = Chiselling ? 0.006f : 0.02f;
+            float thickness = bits ? 0.006f : 0.02f;
             for (int i = 0; i < outlineBars.Length; i++)
             {
                 int axis = i / 4, corner = i % 4;

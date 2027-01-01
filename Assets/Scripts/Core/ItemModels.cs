@@ -6,7 +6,7 @@ namespace MinerBuilder
 {
     /// <summary>
     /// Models of everything that can be carried, one block big around their middle. Blocks are cubes,
-    /// pipes are a short piece of pipe and items are thin pictures.
+    /// bits are a few little cubes, pipes are a short piece of pipe and items are thin pictures.
     /// </summary>
     public sealed class ItemModels
     {
@@ -27,7 +27,8 @@ namespace MinerBuilder
             if (models.TryGetValue((id, look), out MeshData model)) return model;
             BlockType block = Blocks.Get(id);
             model = new MeshData();
-            if (block.IsItem) ChunkMesher.AddPicture(model, pixelsOfTile(look.Side), look.Side);
+            if (block.IsBits) ChunkMesher.AddBits(model, look);
+            else if (block.IsItem) ChunkMesher.AddPicture(model, pixelsOfTile(look.Side), look.Side);
             else if (block.IsPipe) ChunkMesher.AddShape(model, pipeShapes.Frame(LeftAndRight, LeftAndRight, LeftAndRight, block.IsSorter), look);
             else ChunkMesher.AddCube(model, Vector3.zero, 1f, look);
             for (int i = 0; i < model.Vertices.Count; i++) model.Vertices[i] -= Vector3.one * 0.5f;

@@ -316,7 +316,9 @@ namespace MinerBuilder.Tests
                 Assert.IsTrue(loaded.Items[0].IsEmpty);
                 Assert.AreEqual(Blocks.IronOre, loaded.Items[1].Id);
                 Assert.AreEqual(12, loaded.Items[1].Count);
-                Assert.AreEqual(7, loaded.Items[1].Loose);
+                Assert.AreEqual(3, loaded.Items.Length, "an old pile with part of a block comes back as blocks and bits");
+                Assert.AreEqual(Blocks.Get(Blocks.IronOre).Bits, loaded.Items[2].Id);
+                Assert.AreEqual(7, loaded.Items[2].Count);
                 Assert.AreEqual(BlockLooks.Fixed(5), loaded.PlacingLooks[Blocks.Sand]);
                 Assert.AreEqual(1, loaded.Drops.Count);
                 Assert.AreEqual(10, loaded.Drops[0].Stack.UsesLeft);
@@ -680,6 +682,64 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
+        public void Bits_AreAnItemForEverythingThatCanBeChiselled()
+        {
+            var looks = new BlockLooks();
+            looks.SetStyle(3);
+            for (ushort id = 1; id < Blocks.Count; id++)
+            {
+                BlockType block = Blocks.Get(id);
+                Assert.AreEqual(block.CanChisel && block.Mineable, block.Bits != Blocks.Air, block.Name);
+                if (block.Bits == Blocks.Air) continue;
+                BlockType bits = Blocks.Get(block.Bits);
+                Assert.IsTrue(bits.IsBits && bits.IsItem && !bits.CanChisel && !bits.Solid);
+                Assert.AreEqual(id, bits.Material);
+                Assert.AreSame(looks.Resolve(id, BlockLooks.Follow), looks.Resolve(block.Bits, BlockLooks.Follow), "bits follow the block's look");
+            }
+
+            ushort stoneBits = Blocks.Get(Blocks.Stone).Bits;
+            var bag = new Inventory(2);
+            Assert.AreEqual(0, bag.AddVoxels(stoneBits, 300));
+            Assert.AreEqual(300, bag[0].Count, "counted one by one");
+            Assert.AreEqual(0, bag.AddVoxels(Blocks.Stone, CarvedBlock.Volume));
+            Assert.AreEqual(Blocks.Stone, bag[1].Id, "blocks don't mix with their bits");
+            Assert.AreEqual(5, bag.AddVoxels(stoneBits, Inventory.MaxBits - 300 + 5), "a full pile");
+            Assert.AreEqual(2, new ItemStack(stoneBits, 2).Voxels);
+        }
+
+        [Test]
+        public void Bits_FromOldPilesKeepTheirAmount()
+        {
+            var chest = new Inventory(3);
+            ushort bits = Blocks.Get(Blocks.Stone).Bits;
+            chest.Set(0, new ItemStack { Id = Blocks.Stone, Voxels = 2 * CarvedBlock.Volume + 9 });
+            chest.Set(1, new ItemStack { Id = Blocks.Stone, Voxels = 20 });
+            chest.Set(2, new ItemStack { Id = Blocks.WoodenAxe, Voxels = 100 });
+            chest.SplitLooseBits();
+            Assert.AreEqual(2 * CarvedBlock.Volume + 9, chest[0].Voxels, "no room, so it stays");
+            Assert.AreEqual(bits, chest[1].Id);
+            Assert.AreEqual(20, chest[1].Count);
+            Assert.AreEqual(100, chest[2].Voxels, "a worn tool isn't bits");
+            chest.SplitLooseBits();
+            Assert.AreEqual(2 * CarvedBlock.Volume, chest[0].Voxels);
+            Assert.AreEqual(29, chest[1].Count);
+        }
+
+        [Test]
+        public void Bits_StartACarvedBlockInOpenAirAndCanFillIt()
+        {
+            VoxelWorld world = FlatWorld();
+            var spot = new Vector3Int(3, 12, 3);
+            Vector3Int corner = spot * CarvedBlock.Size;
+            Assert.AreEqual(1, world.AddVoxels(corner + new Vector3Int(4, 5, 6), 1, Blocks.Brick, BlockLooks.Follow, 50));
+            Assert.AreEqual(Blocks.Carved, world.GetBlock(spot));
+            Assert.AreEqual(CarvedBlock.Volume - 1, world.AddVoxels(corner, CarvedBlock.Size, Blocks.Brick, BlockLooks.Follow, CarvedBlock.Volume));
+            Assert.AreEqual(Blocks.Brick, world.GetBlock(spot), "a full one is a normal block again");
+            world.RemoveVoxels(corner, CarvedBlock.Size);
+            Assert.AreEqual(Blocks.Air, world.GetBlock(spot));
+        }
+
+        [Test]
         public void Tools_WearOutAndNeverShareASlot()
         {
             var bag = new Inventory(3);
@@ -893,7 +953,7 @@ namespace MinerBuilder.Tests
             world.SetBlock(spot, Blocks.Chest);
             world.MarkSaved(coord);
 
-            world.GetContainer(spot).Set(26, new ItemStack { Id = Blocks.Sand, Voxels = 5000 });
+            world.GetContainer(spot).Set(26, new ItemStack(Blocks.Get(Blocks.Sand).Bits, 5000));
             Assert.AreEqual(1, world.Unsaved.Count, "putting something in a chest has to be saved");
             world.SetLook(spot, Blocks.Chest, 3);
             Assert.AreEqual(5000, world.GetContainer(spot)[26].Voxels);
@@ -956,7 +1016,8 @@ namespace MinerBuilder.Tests
         public void Pipes_CarryEverythingFromOneChestToTheOther()
         {
             VoxelWorld world = PipeLine(out Inventory from, out Inventory to);
-            from.Set(3, new ItemStack { Id = Blocks.Sand, Voxels = 5 * CarvedBlock.Volume + 70 });
+            ushort sandBits = Blocks.Get(Blocks.Sand).Bits;
+            from.Set(3, new ItemStack(sandBits, 5 * CarvedBlock.Volume + 70));
             from.Set(9, new ItemStack(Blocks.Log, 2));
             int total = VoxelsIn(from);
 
@@ -966,7 +1027,8 @@ namespace MinerBuilder.Tests
                 Assert.AreEqual(total, VoxelsIn(from) + VoxelsIn(to) + VoxelsMoving(world), "nothing is lost or copied");
             }
             Assert.AreEqual(0, VoxelsIn(from));
-            Assert.AreEqual(5 * CarvedBlock.Volume + 70, to[0].Voxels);
+            Assert.AreEqual(sandBits, to[0].Id);
+            Assert.AreEqual(5 * CarvedBlock.Volume + 70, to[0].Count);
             Assert.AreEqual(2, to[1].Count);
 
             Assert.AreEqual(0, world.Pipes.Moving.Count);
@@ -1192,7 +1254,7 @@ namespace MinerBuilder.Tests
             Assert.AreEqual(40, end[0].Count);
             Assert.IsTrue(end[1].IsEmpty, "only finished items leave a machine");
             Assert.AreEqual(3, start[0].Count, "nothing on the line can use leaves");
-            Assert.AreEqual(5, start[2].Loose, "part of a block stays behind");
+            Assert.AreEqual(5, start[2].Voxels % CarvedBlock.Volume, "part of a block stays behind");
         }
 
         [Test]

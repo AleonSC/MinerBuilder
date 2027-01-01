@@ -19,6 +19,7 @@ namespace MinerBuilder
         public Vector3 Position;
         public float Yaw, Pitch;
         public int SelectedSlot;
+        /// <summary>The player's slots, then anything else to hand back to them.</summary>
         public ItemStack[] Items = new ItemStack[0];
         public List<(ItemStack Stack, Vector3 Position)> Drops = new List<(ItemStack, Vector3)>();
         /// <summary>The look given to newly placed blocks, by block id.</summary>
@@ -68,11 +69,16 @@ namespace MinerBuilder
                 Items = new ItemStack[ReadCount(reader)],
             };
 
+            var bits = new List<ItemStack>();
             for (int i = 0; i < state.Items.Length; i++)
             {
                 state.Items[i] = ItemStack.Read(reader);
                 if (version == 1) state.Items[i].Voxels *= CarvedBlock.Volume;
+                ItemStack loose = state.Items[i].TakeLooseBits();
+                if (!loose.IsEmpty) bits.Add(loose);
             }
+            bits.InsertRange(0, state.Items);
+            state.Items = bits.ToArray();
 
             int lookCount = ReadCount(reader);
             for (int i = 0; i < lookCount; i++)
@@ -83,7 +89,14 @@ namespace MinerBuilder
             }
 
             int dropCount = version < 3 ? 0 : ReadCount(reader);
-            for (int i = 0; i < dropCount; i++) state.Drops.Add((ItemStack.Read(reader), ReadPosition(reader)));
+            for (int i = 0; i < dropCount; i++)
+            {
+                ItemStack stack = ItemStack.Read(reader);
+                Vector3 position = ReadPosition(reader);
+                ItemStack loose = stack.TakeLooseBits();
+                if (!stack.IsEmpty) state.Drops.Add((stack, position));
+                if (!loose.IsEmpty) state.Drops.Add((loose, position));
+            }
             return state;
         }
 

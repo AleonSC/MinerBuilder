@@ -5,27 +5,39 @@ using System.IO;
 namespace MinerBuilder
 {
     /// <summary>
-    /// A pile of one kind of block or item. The amount is kept in voxels, so a pile can hold part of a
-    /// block and loose voxels add up to whole blocks again. A tool loses voxels as it wears out.
+    /// A pile of one kind of block, bits or item. The amount is kept in voxels, so blocks and bits are easy
+    /// to compare. A tool loses voxels as it wears out.
     /// </summary>
     public struct ItemStack
     {
         public ushort Id;
         public int Voxels;
 
-        public ItemStack(ushort id, int blocks)
+        public ItemStack(ushort id, int count)
         {
             Id = id;
-            Voxels = blocks * CarvedBlock.Volume;
+            Voxels = count * Blocks.Get(id).Unit;
         }
 
-        /// <summary>Whole blocks in the pile.</summary>
-        public int Count => Voxels / CarvedBlock.Volume;
-        /// <summary>Voxels left over after the whole blocks.</summary>
-        public int Loose => Voxels % CarvedBlock.Volume;
+        /// <summary>Whole blocks or items in the pile, or single bits.</summary>
+        public int Count => Voxels / Blocks.Get(Id).Unit;
         public bool IsEmpty => Voxels <= 0;
         /// <summary>How many more blocks a tool can mine.</summary>
         public int UsesLeft => (Voxels * Blocks.Get(Id).Uses + CarvedBlock.Volume - 1) / CarvedBlock.Volume;
+
+        /// <summary>
+        /// Takes out what is left over after the whole blocks, as bits. Only old saves have piles like that,
+        /// from before bits were an item.
+        /// </summary>
+        public ItemStack TakeLooseBits()
+        {
+            ushort bits = Blocks.Get(Id).Bits;
+            int loose = Voxels % CarvedBlock.Volume;
+            if (bits == Blocks.Air || loose == 0) return default;
+            Voxels -= loose;
+            if (IsEmpty) Id = Blocks.Air;
+            return new ItemStack { Id = bits, Voxels = loose };
+        }
 
         public void Write(BinaryWriter writer)
         {
@@ -47,6 +59,8 @@ namespace MinerBuilder
     {
         /// <summary>Most whole blocks in one pile. See also <see cref="BlockType.MaxStack"/>.</summary>
         public const int MaxStack = 999;
+        /// <summary>Most bits in one pile: 16 blocks' worth.</summary>
+        public const int MaxBits = 16 * CarvedBlock.Volume;
 
         readonly ItemStack[] slots;
         readonly Func<int, ushort, bool> accepts;
@@ -91,7 +105,7 @@ namespace MinerBuilder
             return (int)Math.Min(room, int.MaxValue);
         }
 
-        /// <summary>Whole blocks of this kind in all slots together.</summary>
+        /// <summary>How many of this kind are in all slots together.</summary>
         public int CountOf(ushort id)
         {
             int count = 0;
@@ -159,6 +173,21 @@ namespace MinerBuilder
             if (other != this) other.Changed?.Invoke();
         }
 
+        /// <summary>Turns loose voxels from old saves into bits. They stay where they are if there is no room.</summary>
+        public void SplitLooseBits()
+        {
+            for (int i = 0; i < slots.Length; i++)
+            {
+                ItemStack whole = slots[i], bits = whole.TakeLooseBits();
+                if (bits.IsEmpty) continue;
+                ItemStack before = slots[i];
+                slots[i] = whole.IsEmpty ? default : whole;
+                if (RoomFor(bits.Id) >= bits.Voxels) Fill(slots, bits.Id, bits.Voxels, 0, Size);
+                else slots[i] = before;
+            }
+            Changed?.Invoke();
+        }
+
         /// <summary>Wears a tool down by one use. It is gone after the last one.</summary>
         public void Wear(int slot)
         {
@@ -178,9 +207,10 @@ namespace MinerBuilder
 
         static int RoomIn(ItemStack stack, ushort id)
         {
-            int most = Blocks.Get(id).MaxStack;
-            if (stack.IsEmpty) return most * CarvedBlock.Volume;
-            return stack.Id == id && most > 1 ? most * CarvedBlock.Volume - stack.Voxels : 0;
+            BlockType type = Blocks.Get(id);
+            int most = type.MaxStack * type.Unit;
+            if (stack.IsEmpty) return most;
+            return stack.Id == id && type.MaxStack > 1 ? most - stack.Voxels : 0;
         }
 
         int Fill(ItemStack[] into, ushort id, int voxels, int first, int end)

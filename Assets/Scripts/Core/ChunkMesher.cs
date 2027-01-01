@@ -139,6 +139,15 @@ namespace MinerBuilder
             }
         }
 
+        /// <summary>Adds a small heap of a block's bits, in the space from 0 to 1.</summary>
+        public static void AddBits(MeshData mesh, BlockLook look)
+        {
+            AddChip(mesh, new Vector3(0.24f, 0.24f, 0.7f), 0.4f, look, 1);
+            AddChip(mesh, new Vector3(0.75f, 0.24f, 0.68f), 0.4f, look, 6);
+            AddChip(mesh, new Vector3(0.5f, 0.24f, 0.22f), 0.4f, look, 11);
+            AddChip(mesh, new Vector3(0.5f, 0.66f, 0.52f), 0.4f, look, 12);
+        }
+
         /// <summary>Adds a small cube that shows a random part of a block's side.</summary>
         public static void AddChip(MeshData mesh, Vector3 middle, float size, BlockLook look, int part)
         {

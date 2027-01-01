@@ -84,7 +84,7 @@ namespace MinerBuilder
             else
             {
                 ItemStack held = interactor.Inventory[interactor.SelectedSlot];
-                if (!held.IsEmpty && !Blocks.Get(held.Id).IsItem) block = held.Id;
+                if (!held.IsEmpty && !Blocks.Get(held.Id).IsPicture) block = Blocks.Get(held.Id).Material;
             }
 
             player.SetMenuOpen(true);

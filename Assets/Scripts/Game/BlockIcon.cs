@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace MinerBuilder
 {
-    /// <summary>A block drawn as a small cube in the UI, or an item drawn as its picture.</summary>
+    /// <summary>A block drawn as a small cube in the UI, bits as a little heap and an item as its picture.</summary>
     [RequireComponent(typeof(CanvasRenderer))]
     public sealed class BlockIcon : UnityEngine.UI.MaskableGraphic
     {
@@ -33,8 +33,9 @@ namespace MinerBuilder
         {
             MeshData before = shape;
             Show(atlas.Texture, ChunkMesher.TileRect(look.Top), ChunkMesher.TileRect(look.Side));
-            flat = Blocks.Get(block).IsItem;
-            if (!Blocks.Get(block).IsPipe) return;
+            BlockType type = Blocks.Get(block);
+            flat = type.IsPicture;
+            if (!type.IsPipe && !type.IsBits) return;
             if (before != null && shapeLook == look && shapeBlock == block)
             {
                 shape = before;
@@ -42,10 +43,15 @@ namespace MinerBuilder
             }
             shapeLook = look;
             shapeBlock = block;
+            shape = new MeshData();
+            if (type.IsBits)
+            {
+                ChunkMesher.AddBits(shape, look);
+                return;
+            }
             // A straight piece with a ring at both ends.
             const int leftAndRight = (1 << 2) | (1 << 3);
-            shape = new MeshData();
-            ChunkMesher.AddShape(shape, new PipeShapes().Frame(leftAndRight, leftAndRight, leftAndRight, Blocks.Get(block).IsSorter), look);
+            ChunkMesher.AddShape(shape, new PipeShapes().Frame(leftAndRight, leftAndRight, leftAndRight, type.IsSorter), look);
         }
 
         protected override void OnPopulateMesh(UnityEngine.UI.VertexHelper vh)

@@ -15,7 +15,7 @@ namespace MinerBuilder
     /// <summary>
     /// The looks each kind of block can have, and which one that kind uses right now.
     /// Every block starts with one look per style, in the same order; the player's own come after.
-    /// Items have a single look.
+    /// Items have a single look, and bits look like the block they come from.
     /// </summary>
     public sealed class BlockLooks
     {
@@ -45,6 +45,11 @@ namespace MinerBuilder
             for (ushort id = 0; id < looks.Length; id++)
             {
                 BlockType block = Blocks.Get(id);
+                if (block.IsBits)
+                {
+                    looks[id] = looks[block.Material];
+                    continue;
+                }
                 looks[id] = new List<BlockLook>();
                 if (block.IsItem)
                 {
@@ -77,7 +82,7 @@ namespace MinerBuilder
 
         public int GetCurrent(ushort block) => current[block];
 
-        public BlockLook Resolve(ushort block, byte look) => looks[block][look == Follow ? current[block] : look - 1];
+        public BlockLook Resolve(ushort block, byte look) => looks[block][look == Follow ? current[Blocks.Get(block).Material] : look - 1];
 
         public void SetCurrent(ushort block, int index)
         {
