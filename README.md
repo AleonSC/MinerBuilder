@@ -44,7 +44,7 @@ Worlds from before regions or water keep their old terrain. Make a new world to 
 |---|---|
 | Caves | Everywhere below the ground. Some open at the surface or in the side of a cliff |
 | Mineshafts | Look for a plank roof on four posts. Stairs lead down to a maze of passages and halls on several floors, up to 200 blocks across. There is almost always an entrance within 220 blocks of the start |
-| Deep mines | Far below the others, with solid rock all around: no stairs and no cave leads there, so you have to dig. There is always one within 200 blocks of the start, at least 40 blocks down |
+| Deep mines | Far below the others, without stairs. Dig down, or follow a cave that runs into one. There is always one within 200 blocks of the start, at least 40 blocks down |
 | Chests | In some of the mines' dead ends, with coal ore, iron, planks and now and then an iron tool. Deep mines have more |
 | Lava | In lakes, more than 25 blocks below the lowest ground, and in every cave near bedrock |
 
