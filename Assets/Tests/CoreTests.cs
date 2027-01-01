@@ -42,6 +42,48 @@ namespace MinerBuilder.Tests
                 Assert.AreEqual(a.GetBlock(x, y, 3), b.GetBlock(x, y, 3));
         }
 
+        /// <summary>Worlds only save the chunks a player changed, so the ground around those must never change.</summary>
+        [Test]
+        public void Terrain_OfWoodedHills_StaysAsItWas()
+        {
+            Assert.AreEqual("Wooded Hills", Biome.All[0].Name);
+            var world = new VoxelWorld(new TerrainGenerator(9, new[] { Biome.All[0] }).Generate);
+            uint sum = 2166136261;
+            for (int x = -64; x < 64; x++)
+            for (int z = -64; z < 64; z++)
+            for (int y = 0; y < Chunk.Height; y++)
+                sum = unchecked((sum ^ world.GetBlock(x, y, z)) * 16777619);
+            Assert.AreEqual(365309104u, sum);
+        }
+
+        [Test]
+        public void Biomes_GetTheirOwnGroundAndMeetWithoutCliffs()
+        {
+            var low = new Biome { Name = "Low", Relief = new Relief(5f, 0f, 0f), Surface = Blocks.Sand, Soil = Blocks.Sand };
+            var high = new Biome
+            {
+                Name = "High", Relief = new Relief(25f, 0f, 0f), Surface = Blocks.Grass, Soil = Blocks.Dirt,
+                TreeChance = 1f, Trunk = Blocks.Log, Leaves = Blocks.Leaves,
+            };
+            var terrain = new TerrainGenerator(3, new[] { low, high });
+            var world = new VoxelWorld(terrain.Generate);
+            int lows = 0, highs = 0;
+            for (int x = -400; x < 400; x += 3)
+            for (int z = -400; z < 400; z += 3)
+            {
+                int ground = terrain.GroundHeight(x, z, out Biome biome);
+                if (ground == 5 && biome == low) lows++;
+                if (ground == 25 && biome == high) highs++;
+                Assert.LessOrEqual(Mathf.Abs(ground - terrain.GroundHeight(x + 1, z, out _)), 3, $"at {x}, {z}");
+                Assert.LessOrEqual(Mathf.Abs(ground - terrain.GroundHeight(x, z + 1, out _)), 3, $"at {x}, {z}");
+                // The top block is the biome's own, unless a tree stands on it.
+                Assert.AreEqual(biome.Surface, world.GetBlock(x, ground, z));
+                if (biome == low) Assert.AreNotEqual(Blocks.Log, world.GetBlock(x, ground + 1, z));
+            }
+            Assert.Greater(lows, 5000);
+            Assert.Greater(highs, 5000);
+        }
+
         [Test]
         public void Mesher_LoneBlock_HasSixOutwardFaces()
         {

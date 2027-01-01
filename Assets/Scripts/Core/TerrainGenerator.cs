@@ -1,18 +1,22 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace MinerBuilder
 {
-    /// <summary>Hills, beaches in the low spots, ore veins and trees. Same seed, same world.</summary>
+    /// <summary>Builds the ground, ore veins and trees of each biome. Same seed and biomes, same world.</summary>
     public sealed class TerrainGenerator
     {
-        const int SandLevel = 19;
         const int TreeReach = 2;
 
-        readonly int seed;
+        readonly SeedNoise noise;
+        readonly BiomeMap map;
 
-        public TerrainGenerator(int seed)
+        /// <param name="biomes">What the world is made of. All biomes in the game if left out.</param>
+        public TerrainGenerator(int seed, IReadOnlyList<Biome> biomes = null)
         {
-            this.seed = seed;
+            noise = new SeedNoise(seed);
+            map = new BiomeMap(seed, biomes ?? Biome.All);
         }
 
         public void Generate(Chunk chunk, Vector2Int coord)
@@ -24,9 +28,9 @@ namespace MinerBuilder
             for (int x = 0; x < Chunk.Size; x++)
             {
                 int wx = originX + x, wz = originZ + z;
-                int ground = GroundHeight(wx, wz);
+                int ground = GroundHeight(wx, wz, out Biome biome);
                 for (int y = 0; y <= ground; y++)
-                    chunk[x, y, z] = GroundBlock(wx, y, wz, ground);
+                    chunk[x, y, z] = GroundBlock(wx, y, wz, ground, biome);
             }
 
             // Trees rooted just outside this chunk can still hang leaves into it.
@@ -34,51 +38,57 @@ namespace MinerBuilder
             for (int x = -TreeReach; x < Chunk.Size + TreeReach; x++)
             {
                 int wx = originX + x, wz = originZ + z;
-                if (HasTree(wx, wz)) PlaceTree(chunk, x, GroundHeight(wx, wz) + 1, z, wx, wz);
+                if (HasTree(wx, wz, out int ground, out Biome biome)) PlaceTree(chunk, x, ground + 1, z, wx, wz, biome);
             }
         }
 
-        /// <summary>Y of the top ground block in a column.</summary>
-        public int GroundHeight(int x, int z)
+        /// <summary>Y of the top ground block in a column, and the biome there.</summary>
+        public int GroundHeight(int x, int z, out Biome biome)
         {
-            float hills = Noise(x / 48f, z / 48f, 1) * 18f;
-            float bumps = Noise(x / 14f, z / 14f, 2) * 5f;
-            return 12 + Mathf.FloorToInt(hills + bumps);
+            biome = map.At(x, z, out Relief relief);
+            float hills = noise.Smooth(x / 48f, z / 48f, 1) * relief.Hills;
+            float bumps = noise.Smooth(x / 14f, z / 14f, 2) * relief.Bumps;
+            float raised = hills + bumps;
+            // A float sum could round up to the next block, and then old worlds would no longer match their saved chunks.
+            return Mathf.Clamp((int)Math.Floor((double)relief.Base + raised), 1, Chunk.Height - 1);
         }
 
-        ushort GroundBlock(int x, int y, int z, int ground)
+        ushort GroundBlock(int x, int y, int z, int ground, Biome biome)
         {
             if (y == 0) return Blocks.Bedrock;
             if (y > ground - 4)
             {
-                if (ground <= SandLevel) return Blocks.Sand;
-                return y == ground ? Blocks.Grass : Blocks.Dirt;
+                if (ground <= biome.ShoreLevel) return biome.Shore;
+                return y == ground ? biome.Surface : biome.Soil;
             }
 
             // Ore comes in 2x2x2 cells, with some blocks missing so veins look ragged.
-            if (Random01(x, y, z, 5) < 0.75f)
+            if (noise.Random01(x, y, z, 5) < 0.75f)
             {
-                float roll = Random01(x >> 1, y >> 1, z >> 1, 6);
+                float roll = noise.Random01(x >> 1, y >> 1, z >> 1, 6);
                 if (roll < 0.02f && y < 20) return Blocks.IronOre;
                 if (roll > 0.965f) return Blocks.CoalOre;
             }
             return Blocks.Stone;
         }
 
-        bool HasTree(int x, int z)
+        bool HasTree(int x, int z, out int ground, out Biome biome)
         {
+            ground = 0;
+            biome = null;
             // At most one tree per 6x6 cell keeps trunks from touching.
             const int cell = 6;
             int cx = Mathf.FloorToInt(x / (float)cell), cz = Mathf.FloorToInt(z / (float)cell);
-            if (Random01(cx, 0, cz, 7) > 0.35f) return false;
-            int tx = cx * cell + 1 + (int)(Random01(cx, 1, cz, 7) * 4f);
-            int tz = cz * cell + 1 + (int)(Random01(cx, 2, cz, 7) * 4f);
-            return x == tx && z == tz && GroundHeight(x, z) > SandLevel;
+            int tx = cx * cell + 1 + (int)(noise.Random01(cx, 1, cz, 7) * 4f);
+            int tz = cz * cell + 1 + (int)(noise.Random01(cx, 2, cz, 7) * 4f);
+            if (x != tx || z != tz) return false;
+            ground = GroundHeight(x, z, out biome);
+            return ground > biome.ShoreLevel && noise.Random01(cx, 0, cz, 7) < biome.TreeChance;
         }
 
-        void PlaceTree(Chunk chunk, int x, int y, int z, int wx, int wz)
+        void PlaceTree(Chunk chunk, int x, int y, int z, int wx, int wz, Biome biome)
         {
-            int trunk = 4 + (int)(Random01(wx, 0, wz, 8) * 3f);
+            int trunk = 4 + (int)(noise.Random01(wx, 0, wz, 8) * 3f);
             int top = y + trunk;
 
             for (int ly = top - 2; ly <= top + 1; ly++)
@@ -88,13 +98,13 @@ namespace MinerBuilder
                 for (int dx = -radius; dx <= radius; dx++)
                 {
                     bool corner = Mathf.Abs(dx) == radius && Mathf.Abs(dz) == radius;
-                    if (corner && (ly > top || Random01(wx + dx, ly, wz + dz, 9) < 0.5f)) continue;
-                    SetIfInside(chunk, x + dx, ly, z + dz, Blocks.Leaves, onlyAir: true);
+                    if (corner && (ly > top || noise.Random01(wx + dx, ly, wz + dz, 9) < 0.5f)) continue;
+                    SetIfInside(chunk, x + dx, ly, z + dz, biome.Leaves, onlyAir: true);
                 }
             }
 
             for (int i = 0; i < trunk; i++)
-                SetIfInside(chunk, x, y + i, z, Blocks.Log, onlyAir: false);
+                SetIfInside(chunk, x, y + i, z, biome.Trunk, onlyAir: false);
         }
 
         static void SetIfInside(Chunk chunk, int x, int y, int z, ushort id, bool onlyAir)
@@ -102,32 +112,6 @@ namespace MinerBuilder
             if (x < 0 || z < 0 || x >= Chunk.Size || z >= Chunk.Size || y >= Chunk.Height) return;
             if (onlyAir && chunk[x, y, z] != Blocks.Air) return;
             chunk[x, y, z] = id;
-        }
-
-        /// <summary>Smooth noise from 0 to 1.</summary>
-        float Noise(float x, float z, int salt)
-        {
-            int x0 = Mathf.FloorToInt(x), z0 = Mathf.FloorToInt(z);
-            float tx = x - x0, tz = z - z0;
-            tx = tx * tx * (3f - 2f * tx);
-            tz = tz * tz * (3f - 2f * tz);
-            float near = Mathf.Lerp(Random01(x0, 0, z0, salt), Random01(x0 + 1, 0, z0, salt), tx);
-            float far = Mathf.Lerp(Random01(x0, 0, z0 + 1, salt), Random01(x0 + 1, 0, z0 + 1, salt), tx);
-            return Mathf.Lerp(near, far, tz);
-        }
-
-        /// <summary>A fixed random number from 0 up to 1 for each position.</summary>
-        float Random01(int x, int y, int z, int salt)
-        {
-            unchecked
-            {
-                uint h = (uint)(seed + salt * 1013);
-                h = (h ^ (uint)x) * 0x9E3779B1u; h ^= h >> 15;
-                h = (h ^ (uint)y) * 0x85EBCA77u; h ^= h >> 13;
-                h = (h ^ (uint)z) * 0xC2B2AE3Du; h ^= h >> 16;
-                h *= 0x27D4EB2Fu; h ^= h >> 15;
-                return (h >> 8) / 16777216f;
-            }
         }
     }
 }
