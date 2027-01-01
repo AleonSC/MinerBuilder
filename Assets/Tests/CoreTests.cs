@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
@@ -53,7 +54,7 @@ namespace MinerBuilder.Tests
             {
                 var chunk = new Chunk();
                 terrain.Generate(chunk, new Vector2Int(i, i * 3));
-                for (int y = 0; y < Chunk.Height; y++)
+                for (int y = 0; y < 64; y++)
                 for (int z = 0; z < Chunk.Size; z++)
                 for (int x = 0; x < Chunk.Size; x++)
                     sum = unchecked(sum * 31 + chunk[x, y, z]);
@@ -386,6 +387,34 @@ namespace MinerBuilder.Tests
             {
                 if (Directory.Exists(path)) Directory.Delete(path, true);
             }
+        }
+
+        [Test]
+        public void Save_ChunksFromBeforeTheWorldGrewTallerStillLoad()
+        {
+            // Version 6 was the same, but only had the lowest 64 layers.
+            var stream = new MemoryStream();
+            stream.WriteByte(6);
+            using (var packed = new DeflateStream(stream, CompressionMode.Compress, leaveOpen: true))
+            using (var writer = new BinaryWriter(packed))
+            {
+                writer.Write((ushort)2);
+                foreach (ushort block in new[] { Blocks.Air, Blocks.Stone })
+                {
+                    writer.Write(Blocks.Get(block).Name);
+                    writer.Write("");
+                }
+                for (int y = 0; y < 64; y++)
+                for (int i = 0; i < Chunk.Size * Chunk.Size; i++)
+                    writer.Write((ushort)(y < 10 || y == 63 ? 1 : 0));
+                for (int list = 0; list < 4; list++) writer.Write(0);
+            }
+
+            stream.Position = 0;
+            var chunk = new Chunk();
+            ChunkCodec.Read(stream, chunk, new BlockLooks());
+            for (int y = 0; y < Chunk.Height; y++)
+                Assert.AreEqual(y < 10 || y == 63 ? Blocks.Stone : Blocks.Air, chunk[15, y, 7], $"y = {y}");
         }
 
         [Test]

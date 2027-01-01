@@ -7,8 +7,9 @@ namespace MinerBuilder
     public enum Region { Meadow, Blossom, Autumn, Peaks, Canyon }
 
     /// <summary>
-    /// Large regions, each a few minutes' walk across: flower meadows, blossom valleys, autumn forests,
-    /// snowy peaks and red canyons. Every world starts in a meadow with the other four around it.
+    /// Large regions, each with landforms of its own: meadows with cliffs and stone arches, blossom valleys full of
+    /// rock pillars, autumn forests split by gorges, sharp peaks and red canyons. Every world starts in a meadow
+    /// with the other four around it.
     /// </summary>
     public sealed class Landscape : TerrainGenerator
     {
@@ -18,11 +19,17 @@ namespace MinerBuilder
         const float Blend = 90f;
         // How far a tree's leaves and fallen petals get from its trunk.
         const int TreeReach = 7;
-        // Cliffs are found by comparing neighbours, which takes one more column.
-        const int Margin = TreeReach + 1;
+        // Cliffs are found by comparing neighbours, which takes one more column on each side.
+        const int Margin = 1;
         const int MapSize = Chunk.Size + Margin * 2;
         const int TreeCell = 7;
-        const int CanyonFloor = 18;
+        const int PillarCell = 30;
+        const int ArchCell = 112;
+        const int ArchReach = 32;
+        const int CanyonFloor = 22;
+        // How high each step of the canyon's walls is and how wide the ledge between them.
+        const int CanyonStep = 27;
+        const float CanyonLedge = 14f;
 
         // Rock layers of the canyon from the bottom up, repeating.
         static readonly ushort[] Layers =
@@ -30,11 +37,32 @@ namespace MinerBuilder
             Blocks.RedRock, Blocks.RedRock, Blocks.OrangeRock, Blocks.RedRock, Blocks.PaleRock, Blocks.OrangeRock, Blocks.OrangeRock,
             Blocks.RedRock, Blocks.RedRock, Blocks.RedRock, Blocks.PaleRock, Blocks.RedRock, Blocks.OrangeRock,
         };
+        // How many blocks each layer is worn back. Hard layers stick out over soft ones.
+        static readonly float[] Worn = { 1f, 0.5f, 0f, 1.5f, 3f, 0.5f, 0f, 1f, 1.5f, 1f, 3f, 0.5f, 0f };
 
+        /// <summary>
+        /// The land in one column: solid up to Base, and from there to Top wherever it is far enough inside
+        /// the cliff. That line moves with height, which makes overhangs.
+        /// </summary>
         struct Column
         {
-            public int Ground;
             public Region Region;
+            public int Base, Top;
+            /// <summary>Roughly how many blocks this is behind the cliff's edge. Negative in front of it.</summary>
+            public float Inside;
+            /// <summary>How far cliffs may be hollowed out here, from 0 to 1. Thin rocks stay whole.</summary>
+            public float Hollow;
+            /// <summary>Distance from the middle of a natural bridge.</summary>
+            public float Bridge;
+            /// <summary>Y of the highest solid block.</summary>
+            public int Ground;
+        }
+
+        /// <summary>A stone arch: half an ellipse standing on the ground.</summary>
+        struct Arch
+        {
+            public int X, Y, Z;
+            public float Radius, Height, Cos, Sin;
         }
 
         struct Tree
@@ -48,6 +76,9 @@ namespace MinerBuilder
         readonly Region[] order = { Region.Meadow, Region.Blossom, Region.Autumn, Region.Peaks, Region.Canyon };
         readonly Column[] map = new Column[MapSize * MapSize];
         readonly List<Tree> trees = new List<Tree>();
+        readonly List<Arch> arches = new List<Arch>();
+        readonly bool[] solid = new bool[Chunk.Height + 1];
+        int cornerX, cornerZ;
         readonly float[] distances = new float[9];
         readonly float[] weights = new float[RegionCount];
 
@@ -68,10 +99,13 @@ namespace MinerBuilder
         {
             int originX = coord.x * Chunk.Size;
             int originZ = coord.y * Chunk.Size;
+            cornerX = originX;
+            cornerZ = originZ;
             for (int z = 0; z < MapSize; z++)
             for (int x = 0; x < MapSize; x++)
                 map[z * MapSize + x] = ColumnAt(originX + x - Margin, originZ + z - Margin);
 
+            FindArches(originX, originZ);
             FindTrees(originX, originZ);
             for (int z = 0; z < Chunk.Size; z++)
             for (int x = 0; x < Chunk.Size; x++)
@@ -81,7 +115,11 @@ namespace MinerBuilder
 
         // Ground
 
-        ref Column Map(int x, int z) => ref map[(z + Margin) * MapSize + x + Margin];
+        /// <summary>A column, counted from the chunk's corner. Those further out are worked out again each time.</summary>
+        Column Map(int x, int z) =>
+            x >= -Margin && z >= -Margin && x < Chunk.Size + Margin && z < Chunk.Size + Margin
+                ? map[(z + Margin) * MapSize + x + Margin]
+                : ColumnAt(cornerX + x, cornerZ + z);
 
         Column ColumnAt(int x, int z)
         {
@@ -121,13 +159,22 @@ namespace MinerBuilder
             }
 
             float height = 0f, total = 0f;
+            int main = 0;
             for (int i = 0; i < RegionCount; i++)
             {
                 if (weights[i] == 0f) continue;
-                height += weights[i] * Height((Region)i, x, z);
+                height += weights[i] * BaseHeight((Region)i, x, z);
                 total += weights[i];
+                if (weights[i] > weights[main]) main = i;
             }
-            column.Ground = Mathf.Clamp(Mathf.FloorToInt(height / total), 4, Chunk.Height - 4);
+            column.Base = Mathf.Clamp(Mathf.FloorToInt(height / total), 8, Chunk.Height - 8);
+            column.Top = column.Base;
+            // Cliffs belong to one region and shrink to nothing at its border.
+            float rise = Smooth(0.5f, 0.9f, weights[main] / total);
+            if (rise > 0f) AddCliffs(ref column, (Region)main, x, z, rise);
+
+            column.Ground = column.Top;
+            while (!IsSolid(column, x, column.Ground, z)) column.Ground--;
             return column;
         }
 
@@ -138,7 +185,8 @@ namespace MinerBuilder
             return order[index < 0 ? index + RegionCount : index];
         }
 
-        float Height(Region region, int x, int z)
+        /// <summary>The height of the low ground.</summary>
+        float BaseHeight(Region region, int x, int z)
         {
             switch (region)
             {
@@ -146,35 +194,147 @@ namespace MinerBuilder
                 {
                     // A winding valley between round hills.
                     float side = Mathf.Abs(Hills(x, z, 130f, 30) * 2f - 1f);
-                    return 19f + Smooth(0.02f, 0.5f, side) * 20f + Noise(x / 24f, z / 24f, 33) * 4f;
+                    return 26f + Smooth(0.02f, 0.5f, side) * 18f + Noise(x / 24f, z / 24f, 33) * 4f;
                 }
                 case Region.Autumn:
-                    return 20f + Hills(x, z, 75f, 34) * 16f;
+                    // The floor of the gorges, which climbs to the forest in places.
+                    return 24f + Noise(x / 18f, z / 18f, 36) * 3f + Smooth(0.5f, 0.75f, Noise(x / 70f, z / 70f, 35)) * 26f;
                 case Region.Peaks:
                 {
-                    // Sharp where the noise crosses its middle, which makes long ridges.
-                    float ridge = 1f - Mathf.Abs(Hills(x, z, 120f, 37) * 2f - 1f);
-                    float crags = Noise(x / 11f, z / 11f, 40) * 5f;
-                    return 20f + Mathf.Pow(ridge, 2.2f) * 34f + crags * ridge;
+                    // Sharp where the noise crosses its middle, which makes long ridges with smaller ones on them.
+                    float ridge = 1f - Mathf.Abs(Hills(x, z, 150f, 37) * 2f - 1f);
+                    float spur = 1f - Mathf.Abs(Noise(x / 34f, z / 34f, 40) * 2f - 1f);
+                    return 28f + Mathf.Pow(ridge, 3.5f) * (58f + spur * spur * 26f) + Noise(x / 9f, z / 9f, 41) * 5f * ridge;
                 }
                 case Region.Canyon:
-                {
-                    // Two steps up from a flat floor make mesas with a ledge.
-                    float rise = Hills(x, z, 80f, 41);
-                    return CanyonFloor - 2f + Noise(x / 20f, z / 20f, 44) * 3f
-                        + Smooth(0.44f, 0.47f, rise) * 12f + Smooth(0.56f, 0.59f, rise) * 11f;
-                }
+                    return CanyonFloor - 2f + Noise(x / 20f, z / 20f, 44) * 3f;
                 default:
-                    return 21f + Hills(x, z, 100f, 45) * 13f;
+                    return 30f + Hills(x, z, 100f, 45) * 13f;
             }
+        }
+
+        /// <summary>Puts the region's high ground on top of a column. <paramref name="share"/> makes it lower.</summary>
+        void AddCliffs(ref Column column, Region region, int x, int z, float share)
+        {
+            float rise = 0f;
+            column.Inside = Inside(region, x, z);
+            column.Bridge = float.MaxValue;
+            switch (region)
+            {
+                case Region.Meadow:
+                    // The cliffs sink into the hills here and there, so there is a way up.
+                    rise = 26f * Smooth(0.25f, 0.6f, Noise(x / 60f, z / 60f, 48));
+                    break;
+                case Region.Blossom:
+                    rise = PillarAt(x, z, out column.Inside);
+                    break;
+                case Region.Autumn:
+                    rise = Mathf.Max(0f, 52f + Hills(x, z, 75f, 34) * 14f - column.Base);
+                    column.Bridge = Mathf.Abs(Hills(x, z, 130f, 71) * 2f - 1f) * 65f;
+                    break;
+                case Region.Canyon:
+                    // The upper step stands back from the lower one.
+                    rise = column.Inside > CanyonLedge ? CanyonStep * 2f : CanyonStep;
+                    break;
+            }
+            // Round off the edge at the top.
+            rise = rise * share - Mathf.Clamp(3f - column.Inside, 0f, 3f);
+            column.Top = Mathf.Clamp(column.Base + Mathf.RoundToInt(rise), column.Base, Chunk.Height - 20);
+
+            column.Hollow = 1f;
+            float edge = region == Region.Canyon && column.Inside > CanyonLedge - 4f ? CanyonLedge : 0f;
+            if (region == Region.Blossom || column.Inside < edge - 4f || column.Inside > edge + 14f) return;
+
+            // Look further in: only hollow out a cliff that has enough rock behind it.
+            float dx = Inside(region, x + 2, z) - column.Inside, dz = Inside(region, x, z + 2) - column.Inside;
+            float scale = 12f / Mathf.Max(Mathf.Sqrt(dx * dx + dz * dz), 0.001f);
+            float behind = Inside(region, x + Mathf.RoundToInt(dx * scale), z + Mathf.RoundToInt(dz * scale));
+            column.Hollow = Mathf.Clamp01((behind - edge - 8f) / 4f);
+        }
+
+        float Inside(Region region, int x, int z)
+        {
+            switch (region)
+            {
+                case Region.Meadow: return (Hills(x, z, 90f, 74) - 0.56f) * 100f;
+                case Region.Autumn: return (Mathf.Abs(Hills(x, z, 120f, 77) * 2f - 1f) - 0.15f) * 70f;
+                case Region.Canyon: return (Hills(x, z, 90f, 80) - 0.47f) * 100f;
+                default: return float.MinValue;
+            }
+        }
+
+        /// <summary>The height of the rock pillar nearest to a column, and how far inside it the column is.</summary>
+        float PillarAt(int x, int z, out float inside)
+        {
+            inside = float.MinValue;
+            float height = 0f;
+            int cellX = Mathf.FloorToInt(x / (float)PillarCell), cellZ = Mathf.FloorToInt(z / (float)PillarCell);
+            for (int cz = cellZ - 1; cz <= cellZ + 1; cz++)
+            for (int cx = cellX - 1; cx <= cellX + 1; cx++)
+            {
+                // Pillars stand in clusters.
+                if (Random01(cx, 0, cz, 83) > Smooth(0.3f, 0.6f, Noise(cx / 3.5f, cz / 3.5f, 84)) * 0.85f) continue;
+                float size = Random01(cx, 1, cz, 83);
+                float dx = x - (cx + 0.2f + Random01(cx, 2, cz, 83) * 0.6f) * PillarCell;
+                float dz = z - (cz + 0.2f + Random01(cx, 3, cz, 83) * 0.6f) * PillarCell;
+                float here = 7.5f + size * 6f - Mathf.Sqrt(dx * dx + dz * dz);
+                if (here <= inside) continue;
+                inside = here;
+                height = 24f + size * 20f + Random01(cx, 4, cz, 83) * 16f;
+            }
+            return height;
+        }
+
+        bool IsSolid(in Column column, int x, int y, int z)
+        {
+            if (y <= column.Base) return true;
+            if (!IsRock(column, x, y, z)) return false;
+            // The layers of the canyon are thin. Anywhere else, one or two blocks on their own would be floating crumbs.
+            if (column.Region == Region.Canyon) return true;
+            bool under = IsRock(column, x, y - 1, z), over = IsRock(column, x, y + 1, z);
+            return under && over || under && IsRock(column, x, y - 2, z) || over && IsRock(column, x, y + 2, z);
+        }
+
+        bool IsRock(in Column column, int x, int y, int z)
+        {
+            if (y <= column.Base) return true;
+            if (y > column.Top) return false;
+
+            // Bridges get thicker towards the walls they join.
+            if (column.Bridge < 5f && y > column.Top - 5f - Mathf.Max(0f, column.Inside + 7f)) return true;
+
+            float up = (y - column.Base) / (float)(column.Top - column.Base);
+            float edge, rough, step = 0f;
+            switch (column.Region)
+            {
+                case Region.Blossom:
+                    // Wide at the foot, narrow above it and wide again at the top.
+                    edge = 2f * Mathf.Sin(up * Mathf.PI) - 3f * (1f - up) * (1f - up) * (1f - up);
+                    rough = 2f;
+                    break;
+                case Region.Canyon:
+                    edge = Worn[y % Layers.Length] + 4f * Mathf.Clamp01(1f - (y - column.Base) / 7f);
+                    if (y > column.Base + CanyonStep) step = CanyonLedge;
+                    rough = 1.5f;
+                    break;
+                default:
+                    edge = 6f * (1f - up);
+                    rough = 2.5f;
+                    break;
+            }
+            float inside = column.Inside - step - edge * column.Hollow;
+            if (inside >= rough) return true;
+            if (inside <= -rough) return false;
+            float bumps = Noise((x + z) * 0.08f, y * 0.11f, 85) + Noise((x - z) * 0.08f, y * 0.11f, 86) - 1f;
+            return inside + bumps * rough > 0f;
         }
 
         void FillColumn(Chunk chunk, int x, int z, int wx, int wz)
         {
             Column column = Map(x, z);
-            int ground = column.Ground;
             ushort top = Blocks.Grass, below = Blocks.Dirt;
-            int soil = 4;
+            // Bare rock starts right under the grass on a cliff.
+            int soil = Drop(x, z) >= 2 ? 1 : 4;
             switch (column.Region)
             {
                 case Region.Meadow:
@@ -187,23 +347,99 @@ namespace MinerBuilder
                     top = Blocks.GoldenGrass;
                     break;
                 case Region.Peaks:
-                    if (IsCliff(x, z)) soil = 0;
-                    else if (ground > 36 + Noise(wx / 9f, wz / 9f, 50) * 7f) top = below = Blocks.Snow;
+                    if (IsSteep(x, z)) soil = 0;
+                    else if (column.Ground > 50 + Noise(wx / 9f, wz / 9f, 50) * 9f) top = below = Blocks.Snow;
                     break;
                 case Region.Canyon:
                     top = below = Blocks.Sand;
-                    if (ground > CanyonFloor + 2 || IsCliff(x, z)) soil = 0;
                     break;
             }
 
-            int bend = column.Region == Region.Canyon ? (int)(Noise(wx / 40f, wz / 40f, 51) * 4f) : 0;
-            chunk[x, 0, z] = Blocks.Bedrock;
-            for (int y = 1; y <= ground; y++)
+            int highest = column.Ground;
+            for (int y = 0; y < solid.Length; y++) solid[y] = y <= column.Ground && IsSolid(column, wx, y, wz);
+            foreach (Arch arch in arches)
             {
-                if (y > ground - soil) chunk[x, y, z] = y == ground ? top : below;
-                else if (column.Region == Region.Canyon && y > CanyonFloor - 6) chunk[x, y, z] = Layers[(y + bend) % Layers.Length];
-                else chunk[x, y, z] = Underground(wx, y, wz);
+                int end = Mathf.Min(arch.Y + Mathf.CeilToInt(arch.Height) + 6, Chunk.Height - 1);
+                for (int y = arch.Y - 8; y <= end; y++)
+                {
+                    if (y < 1 || solid[y] || !IsInArch(arch, wx, y, wz)) continue;
+                    solid[y] = true;
+                    highest = Mathf.Max(highest, y);
+                }
             }
+
+            int bend = column.Region == Region.Canyon ? (int)(Noise(wx / 40f, wz / 40f, 51) * 3f) : 0;
+            int depth = 0;
+            for (int y = highest; y > 0; y--)
+            {
+                if (!solid[y])
+                {
+                    depth = 0;
+                    continue;
+                }
+                bool rock = column.Region == Region.Canyon && y > column.Base;
+                // Arches are bare rock with a thin cover.
+                int cover = y > column.Ground ? Mathf.Min(soil, 1) : soil;
+                if (depth < cover && !rock) chunk[x, y, z] = depth == 0 ? top : below;
+                else if (rock || column.Region == Region.Canyon && y > CanyonFloor - 8) chunk[x, y, z] = Layers[(y + bend) % Layers.Length];
+                else chunk[x, y, z] = Underground(wx, y, wz);
+                depth++;
+            }
+            chunk[x, 0, z] = Blocks.Bedrock;
+        }
+
+        // Arches
+
+        /// <summary>Lists the arches that can reach into the chunk.</summary>
+        void FindArches(int originX, int originZ)
+        {
+            arches.Clear();
+            int firstX = Mathf.FloorToInt((originX - ArchReach) / (float)ArchCell), lastX = Mathf.FloorToInt((originX + Chunk.Size + ArchReach) / (float)ArchCell);
+            int firstZ = Mathf.FloorToInt((originZ - ArchReach) / (float)ArchCell), lastZ = Mathf.FloorToInt((originZ + Chunk.Size + ArchReach) / (float)ArchCell);
+            for (int cz = firstZ; cz <= lastZ; cz++)
+            for (int cx = firstX; cx <= lastX; cx++)
+            {
+                // There is always room for one near the start.
+                if (Random01(cx, 0, cz, 87) > 0.5f && (cx != 0 || cz != 0)) continue;
+                for (int attempt = 0; attempt < 6; attempt++)
+                    if (TryArch(cx, cz, attempt * 5, out Arch arch))
+                    {
+                        arches.Add(arch);
+                        break;
+                    }
+            }
+        }
+
+        bool TryArch(int cellX, int cellZ, int roll, out Arch arch)
+        {
+            int x = Mathf.FloorToInt((cellX + 0.25f + Random01(cellX, roll + 1, cellZ, 87) * 0.5f) * ArchCell);
+            int z = Mathf.FloorToInt((cellZ + 0.25f + Random01(cellX, roll + 2, cellZ, 87) * 0.5f) * ArchCell);
+            float size = Random01(cellX, roll + 3, cellZ, 87), angle = Random01(cellX, roll + 4, cellZ, 87) * Mathf.PI;
+            arch = new Arch
+            {
+                X = x, Z = z, Radius = 13f + size * 9f, Height = 17f + size * 12f, Cos = Mathf.Cos(angle), Sin = Mathf.Sin(angle),
+            };
+            Column middle = ColumnAt(x, z);
+            if (middle.Region != Region.Meadow && middle.Region != Region.Canyon) return false;
+
+            int footX = Mathf.RoundToInt(arch.Cos * arch.Radius), footZ = Mathf.RoundToInt(arch.Sin * arch.Radius);
+            int one = ColumnAt(x + footX, z + footZ).Ground, other = ColumnAt(x - footX, z - footZ).Ground;
+            arch.Y = Mathf.Min(one, other);
+            // Anything higher would bury it in a hill or a cliff.
+            return Mathf.Max(Mathf.Max(one, other), middle.Ground) <= arch.Y + 7;
+        }
+
+        bool IsInArch(in Arch arch, int x, int y, int z)
+        {
+            float dx = x - arch.X, dz = z - arch.Z;
+            float along = dx * arch.Cos + dz * arch.Sin, across = dz * arch.Cos - dx * arch.Sin;
+            if (Mathf.Abs(across) > 9f || Mathf.Abs(along) > arch.Radius + 8f) return false;
+
+            float u = along / arch.Radius, v = Mathf.Max(0f, (y - arch.Y) / arch.Height);
+            float offset = (Mathf.Sqrt(u * u + v * v) - 1f) * arch.Radius;
+            float thick = 2.6f + 2.8f * Mathf.Clamp01(1f - v) + Noise((x + z) * 0.15f, y * 0.2f, 88) * 1.5f;
+            across /= 1.4f;
+            return offset * offset + across * across < thick * thick;
         }
 
         ushort MeadowGround(int x, int z)
@@ -226,11 +462,14 @@ namespace MinerBuilder
             return false;
         }
 
-        bool IsCliff(int x, int z)
-        {
-            int low = Map(x, z).Ground - 3;
-            return Map(x - 1, z).Ground <= low || Map(x + 1, z).Ground <= low || Map(x, z - 1).Ground <= low || Map(x, z + 1).Ground <= low;
-        }
+        bool IsCliff(int x, int z) => Drop(x, z) >= 3;
+
+        /// <summary>Too steep for snow or trees on a mountain.</summary>
+        bool IsSteep(int x, int z) => Drop(x, z) >= 4;
+
+        /// <summary>How far down it is to the lowest column next to this one.</summary>
+        int Drop(int x, int z) => Map(x, z).Ground - Mathf.Min(
+            Mathf.Min(Map(x - 1, z).Ground, Map(x + 1, z).Ground), Mathf.Min(Map(x, z - 1).Ground, Map(x, z + 1).Ground));
 
         // Trees
 
@@ -252,9 +491,19 @@ namespace MinerBuilder
                 if (wx * wx + wz * wz < 100) continue;
 
                 Column column = Map(x, z);
-                if (Random01(cx, 0, cz, 56) >= TreeChance(column, wx, wz) || IsCliff(x, z)) continue;
+                if (Random01(cx, 0, cz, 56) >= TreeChance(column, wx, wz) || IsCliff(x, z) || IsUnderArch(wx, wz)) continue;
                 trees.Add(new Tree { X = x, Y = column.Ground + 1, Z = z, WorldX = wx, WorldZ = wz, Region = column.Region });
             }
+        }
+
+        bool IsUnderArch(int x, int z)
+        {
+            foreach (Arch arch in arches)
+            {
+                float dx = x - arch.X, dz = z - arch.Z;
+                if (Mathf.Abs(dz * arch.Cos - dx * arch.Sin) < 11f && Mathf.Abs(dx * arch.Cos + dz * arch.Sin) < arch.Radius + 9f) return true;
+            }
+            return false;
         }
 
         static int CellOf(int position) => Mathf.FloorToInt(position / (float)TreeCell);
@@ -268,7 +517,7 @@ namespace MinerBuilder
                 case Region.Meadow: return 0.02f + group * 0.12f;
                 case Region.Blossom: return 0.1f + group * 0.45f;
                 case Region.Autumn: return 0.12f + group * 0.75f;
-                case Region.Peaks: return column.Ground > 43 ? 0f : 0.05f + group * 0.6f;
+                case Region.Peaks: return column.Ground > 72 ? 0f : 0.05f + group * 0.6f;
                 default: return 0f;
             }
         }
@@ -319,7 +568,7 @@ namespace MinerBuilder
         void PlacePine(Chunk chunk, Tree tree, int height)
         {
             // Pines further up the mountain have snow on them.
-            float snow = Smooth(28f, 42f, tree.Y) * 0.6f;
+            float snow = Smooth(38f, 62f, tree.Y) * 0.6f;
             for (int up = 2; up <= height; up++)
             {
                 float radius = 3.4f * (1f - (up - 2f) / (height - 1f)) + (up % 2 == 0 ? 0.6f : -0.3f);

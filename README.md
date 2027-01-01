@@ -27,13 +27,15 @@ Open the folder in Unity Hub and press Play. The game starts in the main menu, w
 
 A new world is made of large regions, each about 380 blocks across. You start in a meadow, and the other four are around it.
 
-| Region | What is there |
-|---|---|
-| Meadow | Low hills, daisies, lavender fields, wide oaks |
-| Blossom valley | Winding valleys, pink trees, fallen petals |
-| Autumn forest | Golden grass, orange and red trees |
-| Peaks | Snowy mountains, cliffs, pines |
-| Canyon | Mesas in red, orange and pale rock, sand between them. No trees |
+| Region | Land | On it |
+|---|---|---|
+| Meadow | Overhanging cliffs and stone arches over low hills | Daisies, lavender, wide oaks |
+| Blossom valley | Tall rock pillars with trees on top | Pink trees, fallen petals |
+| Autumn forest | A plateau split by deep gorges, with natural bridges across | Golden grass, orange and red trees |
+| Peaks | Sharp mountains up to the top of the world | Snow, pines |
+| Canyon | Layered walls in two steps, arches | Red, orange and pale rock, sand. No trees |
+
+The world is 128 blocks high.
 
 Worlds from before regions keep their old terrain. Make a new world to see them.
 
@@ -173,7 +175,7 @@ Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, s
 - `Assets/Resources/Blocks`: one folder per built-in style, each with one 16x16 PNG per block texture.
 - `Assets/Resources/Items`: one 16x16 PNG per item that isn't a block.
 
-**Change the land:** each region in `Landscape.cs` has its hills in `Height`, its ground in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `TerrainGenerator.Latest` instead. `ClassicTerrain.cs` is kept for old worlds that way.
+**Change the land:** each region in `Landscape.cs` has its low ground in `BaseHeight`, its cliffs in `AddCliffs`, `Inside` and `IsRock`, its surface in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `TerrainGenerator.Latest` instead. `ClassicTerrain.cs` is kept for old worlds that way.
 
 **Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG to every style folder with Read/Write enabled and compression off. Its bits are added by themselves.
 

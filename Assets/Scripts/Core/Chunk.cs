@@ -10,7 +10,7 @@ namespace MinerBuilder
         public const int Bits = 4;
         public const int Size = 1 << Bits;
         public const int Mask = Size - 1;
-        public const int Height = 64;
+        public const int Height = 128;
 
         readonly ushort[] blocks = new ushort[Size * Size * Height];
         readonly byte[] looks = new byte[Size * Size * Height];

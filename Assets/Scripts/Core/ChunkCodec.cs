@@ -14,8 +14,9 @@ namespace MinerBuilder
     public static class ChunkCodec
     {
         // Version 2 added carved blocks, version 3 containers, version 4 pipes, version 5 machines
-        // and version 6 what pipes let through.
-        const byte Version = 6;
+        // and version 6 what pipes let through. Version 7 made chunks taller.
+        const byte Version = 7;
+        const int OldHeight = 64;
         const int BlockCount = Chunk.Size * Chunk.Size * Chunk.Height;
 
         public static void Write(Stream stream, Chunk chunk, BlockLooks looks)
@@ -115,8 +116,10 @@ namespace MinerBuilder
                     if (Blocks.TryFind(block, out ushort id)) palette[i] = (id, looks.Find(id, look));
                 }
 
+                // Cells go from the bottom up, so whatever an old chunk doesn't have is air on top.
                 var cells = new ushort[BlockCount];
-                for (int i = 0; i < cells.Length; i++)
+                int height = version < 7 ? OldHeight : Chunk.Height;
+                for (int i = 0; i < Chunk.Size * Chunk.Size * height; i++)
                 {
                     cells[i] = reader.ReadUInt16();
                     if (cells[i] >= palette.Length) throw new InvalidDataException("The chunk file is damaged.");
@@ -157,7 +160,7 @@ namespace MinerBuilder
                 }
 
                 int cell = 0;
-                for (int y = 0; y < Chunk.Height; y++)
+                for (int y = 0; y < height; y++)
                 for (int z = 0; z < Chunk.Size; z++)
                 for (int x = 0; x < Chunk.Size; x++)
                 {

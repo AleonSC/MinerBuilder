@@ -81,7 +81,7 @@ namespace MinerBuilder
             for (int x = 0; x < Chunk.Size; x++)
             {
                 ushort id = chunk[x, y, z];
-                if (!Blocks.Get(id).Solid) continue;
+                if (id == Blocks.Air || !Blocks.Get(id).Solid) continue;
 
                 int hidden = 0;
                 for (int d = 0; d < 6; d++)
