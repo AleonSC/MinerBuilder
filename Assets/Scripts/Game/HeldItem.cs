@@ -9,8 +9,8 @@ namespace MinerBuilder
         static readonly Vector3 Place = new Vector3(0.22f, -0.15f, 0.33f);
         const float BlockSize = 0.12f;
         const float PictureSize = 0.21f;
-        const float SwingsPerSecond = 3.5f;
-        const float SwingAngle = 40f;
+        // Where a hand would hold it, from the middle of the item. Swings turn around this.
+        static readonly Vector3 Grip = new Vector3(0.03f, -0.08f, -0.07f);
 
         [SerializeField] WorldView worldView;
         [SerializeField] PlayerController player;
@@ -18,12 +18,15 @@ namespace MinerBuilder
         [SerializeField] Transform head;
 
         readonly MeshData meshData = new MeshData();
+        readonly Swing swing = new Swing();
         Transform hand;
         Mesh mesh;
         MeshData shown;
-        // Both go from 0 to 1.
-        float swing, raised;
-        bool swinging;
+        // Goes from 0 to 1.
+        float raised;
+
+        /// <summary>Raised when a swing lands, whether or not it hit anything.</summary>
+        public event System.Action Struck;
 
         void Start()
         {
@@ -43,13 +46,13 @@ namespace MinerBuilder
             Destroy(mesh);
         }
 
-        void OnSwung() => swinging = true;
+        void OnSwung() => swing.Jab();
 
         void Update()
         {
             if (player.Paused) return;
             ShowHeld();
-            Swing(Time.deltaTime);
+            Move(Time.deltaTime);
         }
 
         void ShowHeld()
@@ -67,20 +70,15 @@ namespace MinerBuilder
             meshData.CopyTo(mesh);
         }
 
-        void Swing(float seconds)
+        void Move(float seconds)
         {
-            if (interactor.IsMining) swinging = true;
-            if (swinging) swing += seconds * SwingsPerSecond;
-            if (swing >= 1f)
-            {
-                swing = 0f;
-                swinging = false;
-            }
+            if (swing.Tick(seconds, interactor.IsMining)) Struck?.Invoke();
             raised = Mathf.MoveTowards(raised, 1f, seconds * 6f);
 
-            float reach = Mathf.Sin(swing * Mathf.PI);
-            hand.localPosition = Place + new Vector3(-0.05f * reach, 0.03f * reach - 0.15f * (1f - raised), 0.05f * reach);
-            hand.localRotation = Quaternion.Euler(reach * SwingAngle, 0f, 0f);
+            Swing.Pose pose = swing.Current;
+            Quaternion turn = Quaternion.Euler(pose.Turn);
+            hand.localPosition = Place + pose.Offset + Grip - turn * Grip + Vector3.down * (0.15f * (1f - raised));
+            hand.localRotation = turn;
         }
     }
 }
