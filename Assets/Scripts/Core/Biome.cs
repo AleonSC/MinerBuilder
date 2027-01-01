@@ -21,22 +21,24 @@ namespace MinerBuilder
     /// </summary>
     public sealed class Biome
     {
-        public static readonly IReadOnlyList<Biome> All = new[]
+        /// <summary>The only biome there was before worlds kept a list of theirs.</summary>
+        public static readonly Biome WoodedHills = new Biome
         {
-            new Biome
-            {
-                Name = "Wooded Hills",
-                Relief = new Relief(12f, hills: 18f, bumps: 5f),
-                Surface = Blocks.Grass,
-                Soil = Blocks.Dirt,
-                Shore = Blocks.Sand,
-                ShoreLevel = 19,
-                TreeChance = 0.35f,
-                Trunk = Blocks.Log,
-                Leaves = Blocks.Leaves,
-            },
+            Name = "Wooded Hills",
+            Relief = new Relief(12f, hills: 18f, bumps: 5f),
+            Surface = Blocks.Grass,
+            Soil = Blocks.Dirt,
+            Shore = Blocks.Sand,
+            ShoreLevel = 19,
+            TreeChance = 0.35f,
+            Trunk = Blocks.Log,
+            Leaves = Blocks.Leaves,
         };
 
+        /// <summary>What new worlds are made of. Worlds keep the biomes they started with.</summary>
+        public static readonly IReadOnlyList<Biome> All = new[] { WoodedHills };
+
+        /// <summary>Worlds are saved with this name, so renaming a biome takes it out of them.</summary>
         public string Name;
         public Relief Relief;
         /// <summary>The top block, and what is in the three below it. Under that is stone with ores, the same everywhere.</summary>

@@ -72,7 +72,7 @@ namespace MinerBuilder
             }
 
             State ??= new WorldState { Seed = newWorldSeed != 0 ? newWorldSeed : new System.Random().Next(1, int.MaxValue) };
-            var terrain = new TerrainGenerator(State.Seed);
+            var terrain = new TerrainGenerator(State.Seed, State.Biomes);
             World = new VoxelWorld((chunk, coord) =>
             {
                 if (!LoadChunk(chunk, coord)) terrain.Generate(chunk, coord);

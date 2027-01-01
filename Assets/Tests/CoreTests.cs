@@ -34,8 +34,8 @@ namespace MinerBuilder.Tests
         [Test]
         public void Terrain_IsTheSameForTheSameSeed()
         {
-            var a = new VoxelWorld(new TerrainGenerator(5).Generate);
-            var b = new VoxelWorld(new TerrainGenerator(5).Generate);
+            var a = new VoxelWorld(new TerrainGenerator(5, Biome.All).Generate);
+            var b = new VoxelWorld(new TerrainGenerator(5, Biome.All).Generate);
             b.GetChunk(new Vector2Int(1, 0));
             for (int x = -20; x < 20; x++)
             for (int y = 0; y < Chunk.Height; y++)
@@ -46,8 +46,7 @@ namespace MinerBuilder.Tests
         [Test]
         public void Terrain_OfWoodedHills_StaysAsItWas()
         {
-            Assert.AreEqual("Wooded Hills", Biome.All[0].Name);
-            var world = new VoxelWorld(new TerrainGenerator(9, new[] { Biome.All[0] }).Generate);
+            var world = new VoxelWorld(new TerrainGenerator(9, new[] { Biome.WoodedHills }).Generate);
             uint sum = 2166136261;
             for (int x = -64; x < 64; x++)
             for (int z = -64; z < 64; z++)
@@ -283,7 +282,7 @@ namespace MinerBuilder.Tests
             string path = TemporaryFolder();
             try
             {
-                var terrain = new TerrainGenerator(9);
+                var terrain = new TerrainGenerator(9, Biome.All);
                 var looks = new BlockLooks();
                 looks.AddCustom(Blocks.Log, "Mine");
                 var folder = new WorldFolder(path, looks);
@@ -380,6 +379,23 @@ namespace MinerBuilder.Tests
             {
                 if (Directory.Exists(path)) Directory.Delete(path, true);
             }
+        }
+
+        [Test]
+        public void Save_WorldKeepsTheBiomesItStartedWith()
+        {
+            var looks = new BlockLooks();
+            var stream = new MemoryStream();
+            var gone = new Biome { Name = "No longer in the game" };
+            new WorldState { Biomes = new[] { gone, Biome.WoodedHills } }.Write(new BinaryWriter(stream), looks);
+            byte[] saved = stream.ToArray();
+            WorldState loaded = WorldState.Read(new BinaryReader(new MemoryStream(saved)), looks);
+            CollectionAssert.AreEqual(new[] { Biome.WoodedHills }, loaded.Biomes);
+
+            // Version 3 was the same without the biomes at the end.
+            saved[0] = 3;
+            loaded = WorldState.Read(new BinaryReader(new MemoryStream(saved)), looks);
+            CollectionAssert.AreEqual(new[] { Biome.WoodedHills }, loaded.Biomes);
         }
 
         [Test]

@@ -165,9 +165,9 @@ Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, s
 
 **Add an item:** add an id and a `DefineItem` line (or `DefineTools` for a new tool material) in `Blocks.cs`, then add its PNG to `Items`. See-through pixels stay empty.
 
-**Add a biome:** add it to `Biome.All` in `Biome.cs`: its name, ground height, top blocks and trees. `BiomeMap` gives each one areas about 192 blocks wide and blends the ground between them. Right now there is one, Wooded Hills. Stone and ores are the same in every biome.
+**Add a biome:** define it in `Biome.cs` with its name, ground height, top blocks and trees, and add it to `Biome.All`. `BiomeMap` gives each one areas about 192 blocks wide and blends the ground between them. Right now there is one, Wooded Hills. Stone and ores are the same in every biome.
 
-Adding or changing a biome also changes existing worlds everywhere the player hasn't built or mined, which can leave cliffs around the parts they have.
+Only new worlds get a new biome. Existing ones keep the biomes they started with. Changing, renaming or removing a biome does change the worlds that have it, everywhere the player hasn't built or mined.
 
 **Add a recipe:** add a line to `Recipe.All`. It shows up in the recipe book by itself.
 

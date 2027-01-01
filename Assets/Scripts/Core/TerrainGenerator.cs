@@ -12,11 +12,10 @@ namespace MinerBuilder
         readonly SeedNoise noise;
         readonly BiomeMap map;
 
-        /// <param name="biomes">What the world is made of. All biomes in the game if left out.</param>
-        public TerrainGenerator(int seed, IReadOnlyList<Biome> biomes = null)
+        public TerrainGenerator(int seed, IReadOnlyList<Biome> biomes)
         {
             noise = new SeedNoise(seed);
-            map = new BiomeMap(seed, biomes ?? Biome.All);
+            map = new BiomeMap(seed, biomes);
         }
 
         public void Generate(Chunk chunk, Vector2Int coord)

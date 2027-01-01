@@ -5,15 +5,18 @@ using UnityEngine;
 namespace MinerBuilder
 {
     /// <summary>
-    /// Everything about a saved world except its blocks. Blocks and looks are written by name, so
-    /// old saves still load after the lists of blocks and looks change.
+    /// Everything about a saved world except its blocks. Blocks, looks and biomes are written by
+    /// name, so old saves still load after those lists change.
     /// </summary>
     public sealed class WorldState
     {
-        // Version 1 counted items in whole blocks instead of voxels. Version 3 added what lies on the ground.
-        const byte Version = 3;
+        // Version 1 counted items in whole blocks instead of voxels. Version 3 added what lies on the ground
+        // and version 4 the biomes.
+        const byte Version = 4;
 
         public int Seed;
+        /// <summary>What the world is made of. Biomes added to the game later stay out, so its land never changes.</summary>
+        public IReadOnlyList<Biome> Biomes = Biome.All;
         /// <summary>False until the player has been in the world.</summary>
         public bool HasPlayer;
         public Vector3 Position;
@@ -51,6 +54,9 @@ namespace MinerBuilder
                 stack.Write(writer);
                 WritePosition(writer, position);
             }
+
+            writer.Write(Biomes.Count);
+            foreach (Biome biome in Biomes) writer.Write(biome.Name);
         }
 
         public static WorldState Read(BinaryReader reader, BlockLooks looks)
@@ -97,6 +103,17 @@ namespace MinerBuilder
                 if (!stack.IsEmpty) state.Drops.Add((stack, position));
                 if (!loose.IsEmpty) state.Drops.Add((loose, position));
             }
+
+            var biomes = new List<Biome>();
+            int biomeCount = version < 4 ? 0 : ReadCount(reader);
+            for (int i = 0; i < biomeCount; i++)
+            {
+                string name = reader.ReadString();
+                foreach (Biome biome in Biome.All)
+                    if (biome.Name == name) biomes.Add(biome);
+            }
+            if (biomes.Count == 0) biomes.Add(Biome.WoodedHills);
+            state.Biomes = biomes;
             return state;
         }
 
