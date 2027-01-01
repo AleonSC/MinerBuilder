@@ -10,9 +10,9 @@ namespace MinerBuilder
     /// </summary>
     public sealed class WorldState
     {
-        // Version 1 counted items in whole blocks instead of voxels. Version 3 added what lies on the ground
-        // and version 4 the biomes.
-        const byte Version = 4;
+        // Version 1 counted items in whole blocks instead of voxels. Version 3 added what lies on the ground.
+        // Version 4 moved everything up when worlds got taller. Version 5 added the biomes.
+        const byte Version = 5;
 
         public int Seed;
         /// <summary>What the world is made of. Biomes added to the game later stay out, so its land never changes.</summary>
@@ -104,8 +104,17 @@ namespace MinerBuilder
                 if (!loose.IsEmpty) state.Drops.Add((loose, position));
             }
 
+            // Before biomes and taller worlds were put together, each had its own version 4. The one with biomes wasn't moved up yet.
+            bool hasBiomes = version > 4 || (version == 4 && reader.BaseStream.Position < reader.BaseStream.Length);
+            if (version < 4 || (version == 4 && hasBiomes))
+            {
+                Vector3 up = Vector3.up * TerrainGenerator.AddedDepth;
+                state.Position += up;
+                for (int i = 0; i < state.Drops.Count; i++) state.Drops[i] = (state.Drops[i].Stack, state.Drops[i].Position + up);
+            }
+
             var biomes = new List<Biome>();
-            int biomeCount = version < 4 ? 0 : ReadCount(reader);
+            int biomeCount = hasBiomes ? ReadCount(reader) : 0;
             for (int i = 0; i < biomeCount; i++)
             {
                 string name = reader.ReadString();

@@ -7,6 +7,13 @@ namespace MinerBuilder
     /// <summary>Builds the ground, ore veins and trees of each biome. Same seed and biomes, same world.</summary>
     public sealed class TerrainGenerator
     {
+        /// <summary>
+        /// Ground added below everything when worlds grew from 64 to 384 blocks tall. Old saves move up by this
+        /// much to fit, so changing it breaks them.
+        /// </summary>
+        public const int AddedDepth = 116;
+
+        const int IronLevel = AddedDepth + 20;
         const int TreeReach = 2;
 
         readonly SeedNoise noise;
@@ -28,7 +35,8 @@ namespace MinerBuilder
             {
                 int wx = originX + x, wz = originZ + z;
                 int ground = GroundHeight(wx, wz, out Biome biome);
-                for (int y = 0; y <= ground; y++)
+                // From the top, so the chunk makes room for the whole column at once.
+                for (int y = ground; y >= 0; y--)
                     chunk[x, y, z] = GroundBlock(wx, y, wz, ground, biome);
             }
 
@@ -62,10 +70,12 @@ namespace MinerBuilder
             }
 
             // Ore comes in 2x2x2 cells, with some blocks missing so veins look ragged.
-            if (noise.Random01(x, y, z, 5) < 0.75f)
+            // Counted from the old bottom, so old worlds keep their ore where it was.
+            int oreY = y - AddedDepth;
+            if (noise.Random01(x, oreY, z, 5) < 0.75f)
             {
-                float roll = noise.Random01(x >> 1, y >> 1, z >> 1, 6);
-                if (roll < 0.02f && y < 20) return Blocks.IronOre;
+                float roll = noise.Random01(x >> 1, oreY >> 1, z >> 1, 6);
+                if (roll < 0.02f && y < IronLevel) return Blocks.IronOre;
                 if (roll > 0.965f) return Blocks.CoalOre;
             }
             return Blocks.Stone;
@@ -97,7 +107,7 @@ namespace MinerBuilder
                 for (int dx = -radius; dx <= radius; dx++)
                 {
                     bool corner = Mathf.Abs(dx) == radius && Mathf.Abs(dz) == radius;
-                    if (corner && (ly > top || noise.Random01(wx + dx, ly, wz + dz, 9) < 0.5f)) continue;
+                    if (corner && (ly > top || noise.Random01(wx + dx, ly - AddedDepth, wz + dz, 9) < 0.5f)) continue;
                     SetIfInside(chunk, x + dx, ly, z + dz, biome.Leaves, onlyAir: true);
                 }
             }

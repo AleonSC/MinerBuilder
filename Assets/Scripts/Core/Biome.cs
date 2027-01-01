@@ -25,11 +25,11 @@ namespace MinerBuilder
         public static readonly Biome WoodedHills = new Biome
         {
             Name = "Wooded Hills",
-            Relief = new Relief(12f, hills: 18f, bumps: 5f),
+            Relief = new Relief(128f, hills: 18f, bumps: 5f),
             Surface = Blocks.Grass,
             Soil = Blocks.Dirt,
             Shore = Blocks.Sand,
-            ShoreLevel = 19,
+            ShoreLevel = 135,
             TreeChance = 0.35f,
             Trunk = Blocks.Log,
             Leaves = Blocks.Leaves,

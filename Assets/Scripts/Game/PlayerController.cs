@@ -24,6 +24,12 @@ namespace MinerBuilder
         int controlFrame;
         bool grounded;
 
+        /// <summary>Raised with the speed of the fall when the player comes down.</summary>
+        public event System.Action<float> Landed;
+
+        /// <summary>True while standing or walking on something.</summary>
+        public bool Grounded => grounded;
+
         /// <summary>False while the mouse is free, for example after pressing Escape.</summary>
         public bool HasControl { get; private set; }
 
@@ -140,7 +146,9 @@ namespace MinerBuilder
             transform.position = moved.center - Vector3.up * (Size.y / 2f);
 
             bool blocked = motion.y != wanted.y;
+            bool landed = !grounded && blocked && wanted.y < 0f;
             grounded = blocked && wanted.y < 0f;
+            if (landed) Landed?.Invoke(-fallSpeed);
             if (blocked) fallSpeed = 0f;
 
             // The body goes up a step at once, so let the camera catch up smoothly.

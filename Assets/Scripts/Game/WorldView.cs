@@ -75,18 +75,18 @@ namespace MinerBuilder
             var terrain = new TerrainGenerator(State.Seed, State.Biomes);
             World = new VoxelWorld((chunk, coord) =>
             {
-                if (!LoadChunk(chunk, coord)) terrain.Generate(chunk, coord);
+                if (!LoadChunk(chunk, coord, terrain)) terrain.Generate(chunk, coord);
             });
             World.BlockChanged += OnBlockChanged;
             foreach ((ItemStack stack, Vector3 position) in State.Drops) World.Drops.Add(stack, position, Vector3.zero);
         }
 
-        bool LoadChunk(Chunk chunk, Vector2Int coord)
+        bool LoadChunk(Chunk chunk, Vector2Int coord, TerrainGenerator terrain)
         {
             if (!CanSave) return false;
             try
             {
-                return Folder.TryLoadChunk(coord, chunk);
+                return Folder.TryLoadChunk(coord, chunk, terrain.Generate);
             }
             catch (Exception e) when (WorldFolder.IsFileProblem(e))
             {

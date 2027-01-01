@@ -52,7 +52,7 @@ namespace MinerBuilder.Tests
             for (int z = -64; z < 64; z++)
             for (int y = 0; y < Chunk.Height; y++)
                 sum = unchecked((sum ^ world.GetBlock(x, y, z)) * 16777619);
-            Assert.AreEqual(365309104u, sum);
+            Assert.AreEqual(2698083688u, sum);
         }
 
         [Test]
@@ -81,6 +81,48 @@ namespace MinerBuilder.Tests
             }
             Assert.Greater(lows, 5000);
             Assert.Greater(highs, 5000);
+        }
+
+        [Test]
+        public void Terrain_IsDeepWithOneLayerOfBedrock()
+        {
+            var terrain = new TerrainGenerator(5, new[] { Biome.WoodedHills });
+            var world = new VoxelWorld(terrain.Generate);
+            for (int x = -40; x < 40; x++)
+            {
+                int ground = terrain.GroundHeight(x, 7, out _);
+                Assert.That(ground, Is.InRange(128, 150));
+                Assert.AreEqual(Blocks.Bedrock, world.GetBlock(x, 0, 7));
+                for (int y = 1; y <= ground; y++)
+                {
+                    Assert.IsTrue(world.IsSolid(x, y, 7));
+                    Assert.AreNotEqual(Blocks.Bedrock, world.GetBlock(x, y, 7));
+                }
+            }
+            Assert.IsTrue(world.SetBlock(new Vector3Int(3, 383, 7), Blocks.Log));
+            Assert.AreEqual(384, world.SurfaceY(3, 7));
+            Assert.AreEqual(Blocks.Air, world.GetBlock(4, 383, 7));
+        }
+
+        [Test]
+        public void Mesher_ShowsHolesInPackedGround()
+        {
+            var world = new VoxelWorld(new TerrainGenerator(5, Biome.All).Generate);
+            var mesh = new MeshData();
+            int Faces()
+            {
+                ChunkMesher.Build(world, new BlockLooks(), Vector2Int.zero, mesh);
+                return mesh.Vertices.Count / 4;
+            }
+
+            int before = Faces();
+            world.SetBlock(new Vector3Int(7, 50, 7), Blocks.Air);
+            Assert.AreEqual(before + 6, Faces(), "inside");
+            world.SetBlock(new Vector3Int(-1, 60, 7), Blocks.Air);
+            Assert.AreEqual(before + 7, Faces(), "next door");
+            world.SetBlock(new Vector3Int(7, 50, 7), Blocks.Stone);
+            world.SetBlock(new Vector3Int(-1, 60, 7), Blocks.Stone);
+            Assert.AreEqual(before, Faces(), "filled again");
         }
 
         [Test]
@@ -305,7 +347,7 @@ namespace MinerBuilder.Tests
                 var laterFolder = new WorldFolder(path, laterLooks);
                 var later = new VoxelWorld((chunk, coord) =>
                 {
-                    if (!laterFolder.TryLoadChunk(coord, chunk)) terrain.Generate(chunk, coord);
+                    if (!laterFolder.TryLoadChunk(coord, chunk, terrain.Generate)) terrain.Generate(chunk, coord);
                 });
 
                 for (int x = -20; x < 36; x++)
@@ -318,7 +360,7 @@ namespace MinerBuilder.Tests
                 // And one where that look was deleted.
                 var fewerLooks = new BlockLooks();
                 var chunkWithout = new Chunk();
-                Assert.IsTrue(new WorldFolder(path, fewerLooks).TryLoadChunk(new Vector2Int(-1, -1), chunkWithout));
+                Assert.IsTrue(new WorldFolder(path, fewerLooks).TryLoadChunk(new Vector2Int(-1, -1), chunkWithout, terrain.Generate));
                 Assert.AreEqual(Blocks.Log, chunkWithout[15, 40, 15]);
                 Assert.AreEqual(BlockLooks.Follow, chunkWithout.GetLook(15, 40, 15));
             }
@@ -326,6 +368,58 @@ namespace MinerBuilder.Tests
             {
                 if (Directory.Exists(path)) Directory.Delete(path, true);
             }
+        }
+
+        [Test]
+        public void Save_FromA64BlockTallWorldMovesUp()
+        {
+            // A version 6 chunk: bedrock, stone up to y = 9 and a chest with 7 logs on top at (2, 10, 3).
+            const int chest = 10 * 256 + 3 * 16 + 2;
+            var stream = new MemoryStream();
+            stream.WriteByte(6);
+            using (var packed = new System.IO.Compression.DeflateStream(stream, System.IO.Compression.CompressionMode.Compress, true))
+            using (var writer = new BinaryWriter(packed))
+            {
+                var names = new[] { "Air", "Bedrock", "Stone", "Chest" };
+                writer.Write((ushort)names.Length);
+                foreach (string name in names)
+                {
+                    writer.Write(name);
+                    writer.Write("");
+                }
+                for (int i = 0; i < 64 * 256; i++) writer.Write((ushort)(i < 256 ? 1 : i < 2560 ? 2 : i == chest ? 3 : 0));
+                writer.Write(0);
+                writer.Write(1);
+                writer.Write(chest);
+                writer.Write((byte)27);
+                for (int i = 0; i < 27; i++) (i == 5 ? new ItemStack(Blocks.Log, 7) : default).Write(writer);
+                writer.Write(0);
+                writer.Write(0);
+            }
+
+            const int up = TerrainGenerator.AddedDepth;
+            var looks = new BlockLooks();
+            var chunk = new Chunk();
+            stream.Position = 0;
+            ChunkCodec.Read(stream, chunk, looks, fresh => new TerrainGenerator(5, Biome.All).Generate(fresh, Vector2Int.zero));
+
+            void Check(Chunk c)
+            {
+                Assert.AreEqual(Blocks.Bedrock, c[2, 0, 3]);
+                for (int y = 1; y <= up; y++) Assert.That(c[2, y, 3], Is.EqualTo(Blocks.Stone).Or.EqualTo(Blocks.CoalOre).Or.EqualTo(Blocks.IronOre));
+                for (int y = 1; y < 10; y++) Assert.AreEqual(Blocks.Stone, c[2, y + up, 3]);
+                Assert.AreEqual(Blocks.Chest, c[2, 10 + up, 3]);
+                Assert.AreEqual(7, c.GetContainer(2, 10 + up, 3)[5].Count);
+                for (int y = 11 + up; y < Chunk.Height; y++) Assert.AreEqual(Blocks.Air, c[2, y, 3], "the saved air wins over generated ground");
+            }
+
+            Check(chunk);
+            var saved = new MemoryStream();
+            ChunkCodec.Write(saved, chunk, looks);
+            saved.Position = 0;
+            var again = new Chunk();
+            ChunkCodec.Read(saved, again, looks);
+            Check(again);
         }
 
         [Test]
@@ -368,6 +462,13 @@ namespace MinerBuilder.Tests
 
                 string file = Path.Combine(path, "world.dat");
                 byte[] whole = File.ReadAllBytes(file);
+                byte[] old = (byte[])whole.Clone();
+                old[0] = 3;
+                WorldState moved = WorldState.Read(new BinaryReader(new MemoryStream(old)), looks);
+                Vector3 up = Vector3.up * TerrainGenerator.AddedDepth;
+                Assert.AreEqual(state.Position + up, moved.Position, "worlds from before they got taller move up");
+                Assert.AreEqual(state.Drops[0].Position + up, moved.Drops[0].Position);
+
                 System.Array.Resize(ref whole, 20);
                 File.WriteAllBytes(file, whole);
                 Assert.AreEqual(-77, folder.LoadState().Seed, "a damaged file falls back to the backup");
@@ -392,10 +493,18 @@ namespace MinerBuilder.Tests
             WorldState loaded = WorldState.Read(new BinaryReader(new MemoryStream(saved)), looks);
             CollectionAssert.AreEqual(new[] { Biome.WoodedHills }, loaded.Biomes);
 
-            // Version 3 was the same without the biomes at the end.
-            saved[0] = 3;
+            // One kind of version 4 had biomes but wasn't moved up yet.
+            saved[0] = 4;
             loaded = WorldState.Read(new BinaryReader(new MemoryStream(saved)), looks);
             CollectionAssert.AreEqual(new[] { Biome.WoodedHills }, loaded.Biomes);
+            Assert.AreEqual(Vector3.up * TerrainGenerator.AddedDepth, loaded.Position);
+
+            // The other kind was moved up and ended before the biomes.
+            int biomeBytes = 4 + 1 + gone.Name.Length + 1 + Biome.WoodedHills.Name.Length;
+            System.Array.Resize(ref saved, saved.Length - biomeBytes);
+            loaded = WorldState.Read(new BinaryReader(new MemoryStream(saved)), looks);
+            CollectionAssert.AreEqual(new[] { Biome.WoodedHills }, loaded.Biomes);
+            Assert.AreEqual(Vector3.zero, loaded.Position);
         }
 
         [Test]
@@ -417,7 +526,7 @@ namespace MinerBuilder.Tests
                     System.Array.Resize(ref part, length);
                     File.WriteAllBytes(file, part);
                     var target = new Chunk();
-                    AssertFileProblem(() => folder.TryLoadChunk(Vector2Int.zero, target));
+                    AssertFileProblem(() => folder.TryLoadChunk(Vector2Int.zero, target, (fresh, coord) => { }));
                     Assert.AreEqual(Blocks.Air, target[1, 2, 3], "a failed read must not leave half a chunk");
                 }
 
@@ -1122,6 +1231,53 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
+        public void Drops_TellWhenTheyArePickedUp()
+        {
+            VoxelWorld world = FlatWorld();
+            int pickups = 0;
+            world.Drops.PickedUp += () => pickups++;
+            world.Drops.Add(new ItemStack(Blocks.Sand, 2), new Vector3(3.5f, 10f, 3.5f), Vector3.zero);
+            for (int i = 0; i < 20; i++) world.Drops.Tick(0.05f, BodyAt(20.5f, 10f, 0.5f), new Inventory(1));
+            Assert.AreEqual(0, pickups);
+            for (int i = 0; i < 20; i++) world.Drops.Tick(0.05f, BodyAt(4f, 10f, 3.5f), new Inventory(1));
+            Assert.AreEqual(1, pickups);
+        }
+
+        [Test]
+        public void Ground_IsWhatHoldsThePlayerUp()
+        {
+            VoxelWorld world = FlatWorld();
+            Assert.AreEqual(Blocks.Stone, VoxelPhysics.GroundBelow(world, BodyAt(3.5f, 10.001f, 3.5f)));
+            Assert.AreEqual(Blocks.Air, VoxelPhysics.GroundBelow(world, BodyAt(3.5f, 10.5f, 3.5f)), "in the air");
+
+            world.SetBlock(new Vector3Int(3, 10, 3), Blocks.Log);
+            Assert.AreEqual(Blocks.Log, VoxelPhysics.GroundBelow(world, BodyAt(3.5f, 11.001f, 3.5f)));
+            Assert.AreEqual(Blocks.Log, VoxelPhysics.GroundBelow(world, BodyAt(4.2f, 11.001f, 4.2f)), "only a corner is on it");
+
+            // A thin layer of sand on the floor.
+            var layer = new List<Vector3Int>();
+            for (int z = 0; z < 16; z++)
+            for (int x = 0; x < 16; x++) layer.Add(new Vector3Int(6 * 16 + x, 10 * 16, 6 * 16 + z));
+            world.AddVoxels(layer, Blocks.Sand, BlockLooks.Follow, layer.Count);
+            Assert.AreEqual(Blocks.Sand, VoxelPhysics.GroundBelow(world, BodyAt(6.5f, 10f + 1f / 16f + 0.001f, 6.5f)));
+        }
+
+        [Test]
+        public void Sounds_ThereIsAFileForEverything()
+        {
+            var names = new HashSet<string>(Resources.LoadAll<AudioClip>("Sounds").Select(clip => Sounds.NameOf(clip.name)));
+            for (ushort id = 1; id < Blocks.Count; id++)
+            {
+                BlockType block = Blocks.Get(id);
+                if (block.IsItem) continue;
+                foreach (string what in new[] { "step", "hit", "place", "break" }) Assert.Contains($"{block.Sound}_{what}", names.ToList(), block.Name);
+                if (block.IsMachine) Assert.Contains($"{block.Name.ToLowerInvariant()}_loop", names.ToList());
+            }
+            foreach (string name in new[] { "chisel", "pickup", "throw", "tool_break", "click", "slot", "craft", "chest_open", "chest_close",
+                "pipe_switch", "wind_loop", "cave_loop", "bird" }) Assert.Contains(name, names.ToList());
+        }
+
+        [Test]
         public void Models_ShowOnlyTheVisiblePixelsAndFaceOut()
         {
             var pixels = new Color32[256];
@@ -1593,6 +1749,56 @@ namespace MinerBuilder.Tests
             CollectionAssert.AreEqual(new[] { Blocks.Iron, Blocks.Brick }, loaded.GetPipe(sorter).Filter);
             Run(loaded, 5f);
             Assert.AreEqual(1, loaded.GetContainer(new Vector3Int(4, 21, 0))[0].Count);
+        }
+
+        [Test]
+        public void Arm_IsClosedAndUsesOnlyItsOwnTile()
+        {
+            MeshData arm = new ItemModels(tile => null).Arm;
+            Assert.AreEqual(24, arm.Vertices.Count);
+            int hand = BlockLooks.ItemTile(Blocks.HandTexture);
+            for (int i = 0; i < arm.Vertices.Count; i++)
+            {
+                Assert.AreEqual(0.5f, Mathf.Abs(arm.Vertices[i].y), 1e-5f);
+                Assert.AreEqual(0.1f, Mathf.Abs(arm.Vertices[i].x), 1e-5f);
+                Assert.AreEqual(0.1f, Mathf.Abs(arm.Vertices[i].z), 1e-5f);
+                Vector2 uv = arm.Uvs[i] * ChunkMesher.AtlasTiles;
+                Assert.AreEqual(hand, Mathf.FloorToInt(uv.y) * ChunkMesher.AtlasTiles + Mathf.FloorToInt(uv.x));
+            }
+        }
+
+        /// <summary>Runs a swing at 100 frames a second and counts the hits that land.</summary>
+        static int CountHits(Swing swing, float seconds, bool mining)
+        {
+            int hits = 0;
+            for (int i = 0; i < Mathf.RoundToInt(seconds * 100f); i++)
+                if (swing.Tick(0.01f, mining)) hits++;
+            return hits;
+        }
+
+        [Test]
+        public void Swing_HitsOnceForAClickAndComesToRest()
+        {
+            var swing = new Swing();
+            Assert.AreEqual(1, CountHits(swing, 0.01f, true) + CountHits(swing, 1f, false));
+            Assert.AreEqual(Vector3.zero, swing.Current.Offset);
+            Assert.AreEqual(Vector3.zero, swing.Current.Turn);
+
+            swing.Jab();
+            Assert.AreEqual(1, CountHits(swing, 1f, false));
+            Assert.AreEqual(Vector3.zero, swing.Current.Turn);
+        }
+
+        [Test]
+        public void Swing_KeepsHittingOnlyWhileMining()
+        {
+            var swing = new Swing();
+            Assert.That(CountHits(swing, 3f, true), Is.InRange(9, 11));
+            while (!swing.Tick(0.01f, true)) { }
+            // Far enough for the bounce to end and the next swing to go back.
+            CountHits(swing, 0.1f, true);
+            Assert.AreEqual(0, CountHits(swing, 1f, false));
+            Assert.AreEqual(Vector3.zero, swing.Current.Turn);
         }
     }
 
