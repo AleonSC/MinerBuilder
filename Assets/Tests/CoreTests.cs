@@ -2082,7 +2082,9 @@ namespace MinerBuilder.Tests
             foreach (AnimalKind kind in AnimalKind.All)
             {
                 var animals = new Animals(FieldOf(kind.LivesOn[0]), new System.Random(3));
-                float ground = kind.Way == AnimalWay.Swims ? 9f + ChunkMesher.WaterHeight : 10.01f;
+                // Nothing on the ground scares what never comes down.
+                if (kind.Way == AnimalWay.Soars) continue;
+                float ground = kind.LivesOn[0] == Blocks.Water ? 9f + ChunkMesher.WaterHeight : 10.01f;
                 var player = new Vector3(0.5f, 10f, 0.5f);
                 Animal animal = animals.Add(kind, new Vector3(1.5f, ground, 0.5f));
                 animals.Tick(0.02f, player, Vector3.forward);
@@ -2189,6 +2191,95 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
+        public void Birds_FlyLandAndStayOutOfTheWater()
+        {
+            // A wall to fly over and a lake to keep away from.
+            VoxelWorld world = FieldOf(Blocks.Grass);
+            for (int z = -30; z <= 30; z++)
+            {
+                for (int y = 10; y < 22; y++) world.SetBlock(new Vector3Int(12, y, z), Blocks.Stone);
+                for (int x = -25; x <= -8; x++) world.SetBlock(new Vector3Int(x, 9, z), Blocks.Water);
+            }
+
+            foreach (AnimalKind kind in AnimalKind.All.Where(kind => kind.Way == AnimalWay.Perches))
+            {
+                var birds = new Animals(world, new System.Random(8));
+                Animal bird = birds.Add(kind, new Vector3(0.5f, 10.01f, 0.5f));
+                int landings = 0;
+                float highest = 0f, onGround = 0f, inAir = 0f;
+                for (int i = 0; i < 30000; i++)
+                {
+                    bool flew = bird.Flying;
+                    birds.Tick(0.02f, new Vector3(0f, 10f, 45f), Vector3.back);
+                    if (flew && !bird.Flying) landings++;
+                    if (bird.Flying) inAir += 0.02f;
+                    else onGround += 0.02f;
+                    highest = Mathf.Max(highest, bird.Position.y);
+                    Assert.IsTrue(VoxelPhysics.IsFree(world, bird.Box), kind.Name);
+                    Assert.AreEqual(0f, VoxelPhysics.WaterDepth(world, bird.Box), $"{kind.Name} got wet");
+                }
+                Assert.Contains(bird, birds.All.ToList(), $"{kind.Name} flew away");
+                Assert.Greater(landings, 10, kind.Name);
+                Assert.Greater(highest, 10f + kind.Altitude.x, kind.Name);
+                Assert.Greater(onGround, 60f, kind.Name);
+                Assert.Greater(inAir, 60f, kind.Name);
+            }
+        }
+
+        [Test]
+        public void Birds_TakeOffWhenScaredAndEaglesStayUp()
+        {
+            VoxelWorld world = FieldOf(Blocks.Snow);
+            var animals = new Animals(world, new System.Random(9));
+            var player = new Vector3(0.5f, 10f, 0.5f);
+            Animal crow = animals.Add(AnimalKind.Crow, new Vector3(3.5f, 10.01f, 0.5f));
+            Animal eagle = animals.Add(AnimalKind.Eagle, new Vector3(0.5f, 10.01f, 0.5f));
+            for (int i = 0; i < 50; i++) animals.Tick(0.02f, player, Vector3.forward);
+            Assert.IsTrue(crow.Flying);
+            Assert.Greater(crow.Position.y, 12f);
+            for (int i = 0; i < 20000; i++)
+            {
+                animals.Tick(0.02f, player, Vector3.forward);
+                Assert.IsTrue(eagle.Flying);
+                Assert.Greater(eagle.Position.y, 10f + AnimalKind.Eagle.Altitude.x - 2f);
+                Assert.Less(FlatDistance(eagle.Position, player), 90f);
+            }
+        }
+
+        [Test]
+        public void Fish_StayUnderWater()
+        {
+            VoxelWorld world = FieldOf(Blocks.Stone);
+            for (int x = -7; x <= 7; x++)
+            for (int z = -7; z <= 7; z++)
+            for (int y = 9; y >= 10 - Mathf.Min(5, 8 - Mathf.Max(Mathf.Abs(x), Mathf.Abs(z))); y--)
+                world.SetBlock(new Vector3Int(x, y, z), Blocks.Water);
+
+            var animals = new Animals(world, new System.Random(10));
+            Animal fish = animals.Add(AnimalKind.Fish, new Vector3(0.5f, 9f + ChunkMesher.WaterHeight, 0.5f));
+            float lowest = 10f, highest = 0f;
+            for (int i = 0; i < 20000; i++)
+            {
+                animals.Tick(0.02f, new Vector3(0f, 10f, 60f), Vector3.back);
+                Assert.IsTrue(VoxelPhysics.IsUnderwater(world, fish.Position + Vector3.up * fish.Kind.Height));
+                lowest = Mathf.Min(lowest, fish.Position.y);
+                highest = Mathf.Max(highest, fish.Position.y);
+            }
+            Assert.Greater(fish.Walked, 50f);
+            Assert.Greater(highest - lowest, 2f);
+
+            // It can't walk away when its water is gone.
+            for (int y = 5; y < 10; y++)
+            for (int x = -7; x <= 7; x++)
+            for (int z = -7; z <= 7; z++)
+                world.GetChunk(VoxelWorld.ChunkOf(x, z))[x & Chunk.Mask, y, z & Chunk.Mask] = Blocks.Air;
+            for (int i = 0; i < 100; i++) animals.Tick(0.02f, new Vector3(0f, 10f, 60f), Vector3.back);
+            float before = fish.Walked;
+            for (int i = 0; i < 1000; i++) animals.Tick(0.02f, new Vector3(0f, 10f, 60f), Vector3.back);
+            Assert.AreEqual(before, fish.Walked, 0.01f);
+        }
+
+        [Test]
         public void AnimalModels_FitTheirPicturesAndFaceOut()
         {
             var models = new AnimalModels();
@@ -2218,7 +2309,7 @@ namespace MinerBuilder.Tests
                 // The feet are on the ground while it stands still.
                 mesh.Clear();
                 models.Add(mesh, new Animal { Kind = kind }, Vector3.zero);
-                if (kind.Way != AnimalWay.Flies) Assert.AreEqual(0f, mesh.Vertices.Min(vertex => vertex.y), 1e-4f, kind.Name);
+                if (kind.Way != AnimalWay.Flutters) Assert.AreEqual(0f, mesh.Vertices.Min(vertex => vertex.y), 1e-4f, kind.Name);
             }
         }
 

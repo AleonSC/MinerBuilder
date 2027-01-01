@@ -50,13 +50,22 @@ Worlds from before regions or water keep their old terrain. Make a new world to 
 |---|---|
 | Rabbit | Green and golden grass |
 | Sheep | Green grass |
+| Cow | Green grass |
 | Deer | Golden grass, fallen petals |
+| Fox | Golden grass, snow |
+| Squirrel | Golden grass, fallen petals |
 | Goat | Snow |
 | Lizard | Canyon rock |
-| Duck | Water |
+| Duck | On the water |
+| Fish | Under water |
 | Butterfly | Flowers, fallen petals |
+| Songbird | Green grass, fallen petals, green and pink treetops |
+| Crow | Golden grass, autumn and pine treetops |
+| Eagle | In the sky above snow and canyon rock |
 
-They wander about and run away when you get close. They can't be hurt and drop nothing. They aren't saved: new ones appear out of sight as you explore, and those far behind you disappear. Worlds from before have them too.
+Songbirds and crows fly from place to place, land on the ground and in trees, and take off when you get close. Eagles never land.
+
+The others wander about, and most run away when you get close. Animals can't be hurt and drop nothing. They aren't saved: new ones appear out of sight as you explore, and those far behind you disappear. Worlds from before have them too.
 
 ## Inventory and crafting
 
