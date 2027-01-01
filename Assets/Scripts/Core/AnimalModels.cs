@@ -78,7 +78,9 @@ namespace MinerBuilder
             for (int i = 0; i < model.Length; i++)
             {
                 AnimalPart part = kind.Parts[i];
-                Append(into, model[i], feet, part.Pivot * Pixel, TurnOf(part.Motion, animal, step, pace), animal.Yaw);
+                bool spread = part.Motion == PartMotion.RightWing || part.Motion == PartMotion.LeftWing;
+                if (animal.Flying ? part.Motion == PartMotion.FoldedWing : spread && kind.Way == AnimalWay.Perches) continue;
+                Append(into, model[i], feet, part.Pivot * Pixel, TurnOf(part.Motion, animal, step, pace), animal.Lean, animal.Yaw);
             }
         }
 
@@ -86,23 +88,29 @@ namespace MinerBuilder
         static Vector3 TurnOf(PartMotion motion, Animal animal, float step, float pace)
         {
             float swing = Mathf.Sin(step) * pace;
+            // Big wings are held still unless it has to climb.
+            bool soars = animal.Kind.Way == AnimalWay.Soars;
+            float wing = (soars ? 6f : animal.Flying ? 5f : 20f)
+                + Mathf.Sin(animal.Age * animal.Kind.WingBeat) * (soars ? Mathf.Lerp(3f, 32f, animal.Rise) : 50f);
             switch (motion)
             {
                 case PartMotion.Head: return new Vector3(animal.Bow * (animal.Kind.Graze + Mathf.Sin(animal.Age * 6f) * 5f), 0f, 0f);
                 case PartMotion.Tail: return new Vector3(0f, Mathf.Sin(animal.Age * 1.5f) * 6f + swing * 18f, 0f);
+                case PartMotion.Leg when animal.Flying:
+                case PartMotion.OtherLeg when animal.Flying: return new Vector3(75f, 0f, 0f);
                 case PartMotion.Leg: return new Vector3(swing * 32f, 0f, 0f);
                 case PartMotion.OtherLeg: return new Vector3(swing * -32f, 0f, 0f);
-                case PartMotion.RightWing: return new Vector3(0f, 0f, 20f + Mathf.Sin(animal.Age * 22f) * 50f);
-                case PartMotion.LeftWing: return new Vector3(0f, 0f, -20f - Mathf.Sin(animal.Age * 22f) * 50f);
+                case PartMotion.RightWing: return new Vector3(0f, 0f, wing);
+                case PartMotion.LeftWing: return new Vector3(0f, 0f, -wing);
                 default: return Vector3.zero;
             }
         }
 
-        static void Append(MeshData into, MeshData part, Vector3 feet, Vector3 pivot, Vector3 turn, float yaw)
+        static void Append(MeshData into, MeshData part, Vector3 feet, Vector3 pivot, Vector3 turn, float lean, float yaw)
         {
             int first = into.Vertices.Count;
             // Around z, then x, then y, like Unity does.
-            Spin roll = new Spin(turn.z), pitch = new Spin(turn.x), side = new Spin(turn.y), whole = new Spin(yaw);
+            Spin roll = new Spin(turn.z), pitch = new Spin(turn.x), side = new Spin(turn.y), over = new Spin(-lean), whole = new Spin(yaw);
             Vector3 Turn(Vector3 v)
             {
                 (v.x, v.y) = roll.Turn(v.x, v.y);
@@ -112,6 +120,7 @@ namespace MinerBuilder
             }
             Vector3 Face(Vector3 v)
             {
+                (v.x, v.y) = over.Turn(v.x, v.y);
                 (v.z, v.x) = whole.Turn(v.z, v.x);
                 return v;
             }

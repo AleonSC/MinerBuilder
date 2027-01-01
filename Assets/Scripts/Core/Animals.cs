@@ -22,15 +22,25 @@ namespace MinerBuilder
         /// <summary>How far its head is down to eat, from 0 to 1.</summary>
         public float Bow;
         public bool Fleeing { get; internal set; }
+        /// <summary>True for a bird in the air.</summary>
+        public bool Flying;
+        /// <summary>How fast it goes up.</summary>
+        public float Rise;
+        /// <summary>How far it leans to its right in a curve, in degrees.</summary>
+        public float Lean;
 
-        internal bool Resting, Grazing, Grounded;
-        internal float Heading, Rise;
+        internal bool Resting, Grazing, Grounded, Landing;
+        internal float Heading;
         /// <summary>Seconds until it makes up its mind again.</summary>
         internal float Wait;
         /// <summary>Seconds it has been walking against something.</summary>
         internal float Stuck;
-        /// <summary>How high above the ground it wants to fly.</summary>
+        /// <summary>How high above the ground it wants to be. For something under water, from 0 at the bottom to 1 at the top.</summary>
         internal float Hover;
+        /// <summary>For a bird in the air: the height it is heading for, and the seconds until it looks again.</summary>
+        internal float Goal, LookWait;
+        /// <summary>How fast a bird turns while it circles, in degrees per second.</summary>
+        internal float Circling;
         /// <summary>It wanders around this place.</summary>
         internal Vector3 Home;
 
@@ -43,7 +53,7 @@ namespace MinerBuilder
     /// </summary>
     public sealed class Animals
     {
-        public const int Most = 32;
+        public const int Most = 48;
         /// <summary>Animals only appear this far from the player, and in plain view only beyond <see cref="SeenFrom"/>.</summary>
         public const float Nearest = 24f, SeenFrom = 64f, Farthest = 80f;
         /// <summary>Animals farther away than this are taken out.</summary>
@@ -55,7 +65,11 @@ namespace MinerBuilder
 
         const float Gravity = 20f, JumpSpeed = 7f, StepHeight = 0.55f;
         const float TurnSpeed = 240f, Push = 12f;
-        const float HomeRange = 12f;
+        const float HomeRange = 12f, FlyingHomeRange = 30f;
+        // Birds turn more slowly, because they keep going forward.
+        const float FlyingTurnSpeed = 140f, ClimbSpeed = 4f, SinkSpeed = 3f;
+        /// <summary>How far ahead a bird looks for something it has to fly over.</summary>
+        const float LookAhead = 9f;
         /// <summary>The deepest drop an animal walks down.</summary>
         const int MaxDrop = 3;
         /// <summary>How deep a swimmer sits in the water.</summary>
@@ -126,7 +140,15 @@ namespace MinerBuilder
                 Yaw = Between(0f, 360f), Age = Between(0f, 10f), Hover = Between(0.5f, 1.5f),
             };
             if (kind.Way == AnimalWay.Swims) animal.Position.y -= Draft;
-            if (kind.Way == AnimalWay.Flies) animal.Position.y += animal.Hover;
+            if (kind.Way == AnimalWay.Dives) animal.Position.y -= kind.Height + 0.1f;
+            if (kind.Way == AnimalWay.Flutters) animal.Position.y += animal.Hover;
+            if (kind.Way == AnimalWay.Soars)
+            {
+                animal.Hover = Between(kind.Altitude.x, kind.Altitude.y);
+                animal.Position.y += animal.Hover;
+                animal.Flying = true;
+                animal.Speed = kind.FlySpeed;
+            }
             if (!VoxelPhysics.IsFree(world, animal.Box)) return null;
             animal.Heading = animal.Yaw;
             all.Add(animal);
@@ -169,7 +191,7 @@ namespace MinerBuilder
             if (animal.Wait <= 0f) Decide(animal, away);
             Move(animal, seconds);
 
-            bool eating = animal.Resting && animal.Grazing && animal.Speed == 0f;
+            bool eating = !animal.Flying && animal.Resting && animal.Grazing && animal.Speed == 0f;
             // The head comes up quickly when something scares it.
             animal.Bow = Mathf.MoveTowards(animal.Bow, eating ? 1f : 0f, (animal.Fleeing ? 5f : 1.5f) * seconds);
         }
@@ -181,6 +203,7 @@ namespace MinerBuilder
                 // It keeps going until the player is well behind it, and then stays there.
                 if (Flat(away).magnitude < animal.Kind.Shy * 1.7f)
                 {
+                    if (animal.Kind.Way == AnimalWay.Perches) TakeOff(animal);
                     animal.Resting = false;
                     animal.Wait = Between(0.4f, 0.8f);
                     Head(animal, YawOf(away) + Between(-25f, 25f));
@@ -190,14 +213,56 @@ namespace MinerBuilder
                 animal.Home = animal.Position;
             }
 
-            // Nothing that flies ever stops.
-            animal.Resting = !animal.Resting && animal.Kind.Way != AnimalWay.Flies;
-            animal.Wait = animal.Resting ? Between(2f, 8f) : animal.Kind.Way == AnimalWay.Flies ? Between(0.5f, 2f) : Between(2f, 5f);
+            bool wasFlying = animal.Flying;
+            if (animal.Kind.Way == AnimalWay.Perches && animal.Resting && random.NextDouble() < 0.35) TakeOff(animal);
+            if (animal.Flying)
+            {
+                DecideInTheAir(animal, wasFlying);
+                return;
+            }
+
+            bool flutters = animal.Kind.Way == AnimalWay.Flutters;
+            animal.Resting = !animal.Resting && !flutters;
+            animal.Wait = animal.Resting ? Between(2f, 8f) : flutters ? Between(0.5f, 2f) : Between(2f, 5f);
             animal.Grazing = animal.Kind.Graze > 0f && random.NextDouble() < 0.6;
-            animal.Hover = Between(0.4f, 2.2f);
-            if (animal.Resting) return;
+            animal.Hover = animal.Kind.Way == AnimalWay.Dives ? Between(0f, 1f) : Between(0.4f, 2.2f);
+            if (!animal.Resting) Wander(animal, HomeRange);
+        }
+
+        /// <summary>Sets off in any direction, or back home from too far away.</summary>
+        void Wander(Animal animal, float range)
+        {
             Vector3 home = animal.Home - animal.Position;
-            Head(animal, Flat(home).magnitude > HomeRange ? YawOf(home) + Between(-30f, 30f) : Between(0f, 360f));
+            Head(animal, Flat(home).magnitude > range ? YawOf(home) + Between(-30f, 30f) : Between(0f, 360f));
+        }
+
+        void TakeOff(Animal animal)
+        {
+            animal.Landing = false;
+            if (animal.Flying) return;
+            animal.Flying = true;
+            animal.Grounded = animal.Resting = false;
+            animal.Hover = Between(animal.Kind.Altitude.x, animal.Kind.Altitude.y);
+            animal.Rise = ClimbSpeed;
+            animal.LookWait = animal.Circling = 0f;
+        }
+
+        void DecideInTheAir(Animal animal, bool mayLand)
+        {
+            AnimalKind kind = animal.Kind;
+            animal.Hover = Between(kind.Altitude.x, kind.Altitude.y);
+            animal.Circling = 0f;
+            if (kind.Way == AnimalWay.Perches)
+            {
+                // Coming down can fail, over water for example. Then it goes on for a while.
+                animal.Landing = mayLand && !animal.Landing && random.NextDouble() < 0.5;
+                animal.Wait = animal.Landing ? 15f : Between(2f, 4f);
+                if (!animal.Landing) Wander(animal, FlyingHomeRange);
+                return;
+            }
+            animal.Wait = Between(6f, 14f);
+            if (Flat(animal.Home - animal.Position).magnitude > FlyingHomeRange) Wander(animal, FlyingHomeRange);
+            else animal.Circling = Between(16f, 30f) * (random.Next(2) * 2 - 1);
         }
 
         /// <summary>Sets off in a direction, or the closest one that is open. Stays where it is if none is.</summary>
@@ -209,7 +274,8 @@ namespace MinerBuilder
                 animal.Heading = yaw + detour;
                 return;
             }
-            animal.Resting = true;
+            // A bird in the air climbs over whatever is in its way.
+            if (!animal.Flying) animal.Resting = true;
         }
 
         /// <summary>True if the next step that way doesn't lead into a wall, off a cliff or out of where it belongs.</summary>
@@ -220,9 +286,10 @@ namespace MinerBuilder
             // Standing on something leaves a hair of space, and slopes made of bits end between blocks.
             Vector3Int cell = Vector3Int.FloorToInt(next + Vector3.up * 0.05f);
             if (cell == Vector3Int.FloorToInt(animal.Position + Vector3.up * 0.05f)) return true;
-            if (kind.Way == AnimalWay.Flies) return !IsSolid(cell);
+            if (animal.Flying || kind.Way == AnimalWay.Flutters) return !IsSolid(cell);
 
             bool swims = world.IsWater(Vector3Int.FloorToInt(animal.Position));
+            if (kind.Way == AnimalWay.Dives) return swims && world.IsWater(cell);
             if (swims && kind.Way == AnimalWay.Swims) return world.IsWater(cell);
 
             int top = Mathf.CeilToInt(kind.Height);
@@ -258,6 +325,13 @@ namespace MinerBuilder
                 return;
             }
 
+            if (animal.Flying)
+            {
+                Fly(animal, seconds);
+                return;
+            }
+
+            animal.Lean = Mathf.MoveTowards(animal.Lean, 0f, 90f * seconds);
             animal.Yaw = Mathf.MoveTowardsAngle(animal.Yaw, animal.Heading, TurnSpeed * seconds);
             float wanted = animal.Resting ? 0f : animal.Fleeing ? kind.RunSpeed : kind.WalkSpeed;
             // It turns first and then goes, so it doesn't swing out over an edge.
@@ -271,7 +345,11 @@ namespace MinerBuilder
             }
 
             float depth = VoxelPhysics.WaterDepth(world, box);
-            if (kind.Way == AnimalWay.Flies) animal.Rise = Mathf.Clamp((animal.Hover - HeightAboveGround(animal)) * 2f, -1f, 1f) + Mathf.Sin(animal.Age * 7f) * 0.5f;
+            if (kind.Way == AnimalWay.Perches && depth > 0f) TakeOff(animal);
+            // Out of the water a fish can only lie there.
+            if (kind.Way == AnimalWay.Dives && depth <= 0f) animal.Speed = 0f;
+            if (kind.Way == AnimalWay.Dives && depth > 0f) animal.Rise = Mathf.Clamp((DepthGoal(animal) - animal.Position.y) * 1.5f, -1f, 1f);
+            else if (kind.Way == AnimalWay.Flutters) animal.Rise = Mathf.Clamp((animal.Hover - HeightAboveGround(animal)) * 2f, -1f, 1f) + Mathf.Sin(animal.Age * 7f) * 0.5f;
             else if (depth > 0f)
             {
                 float floating = kind.Way == AnimalWay.Swims ? Draft : kind.Height * 0.6f;
@@ -279,27 +357,93 @@ namespace MinerBuilder
             }
             else animal.Rise -= Gravity * seconds;
 
-            Vector3 motion = Direction(animal.Yaw) * animal.Speed + Vector3.up * animal.Rise;
-            motion *= seconds;
+            bool blocked = Advance(animal, seconds);
+            // Swimmers stay in the water, but something that fell in jumps out against the shore.
+            bool jumps = depth > 0f ? kind.Way == AnimalWay.Walks : animal.Grounded;
+            if (blocked && open && jumps) animal.Rise = JumpSpeed;
+            FreeIfStuck(animal, blocked, seconds);
+        }
+
+        /// <summary>Moves it as far as it can go. Returns true if something is in front of it.</summary>
+        bool Advance(Animal animal, float seconds)
+        {
+            Vector3 motion = (Direction(animal.Yaw) * animal.Speed + Vector3.up * animal.Rise) * seconds;
             Vector3 asked = motion;
-            Bounds moved = VoxelPhysics.MoveWithSteps(world, box, ref motion, animal.Grounded ? StepHeight : 0f);
-            animal.Position = moved.center - Vector3.up * (kind.Height / 2f);
+            Bounds moved = VoxelPhysics.MoveWithSteps(world, animal.Box, ref motion, animal.Grounded ? StepHeight : 0f);
+            animal.Position = moved.center - Vector3.up * (animal.Kind.Height / 2f);
             animal.Walked += Flat(motion).magnitude;
 
             bool stopped = motion.y != asked.y;
             animal.Grounded = stopped && asked.y < 0f;
             if (stopped) animal.Rise = 0f;
-            bool blocked = motion.x != asked.x || motion.z != asked.z;
-            // Swimmers stay in the water, but something that fell in jumps out against the shore.
-            bool jumps = depth > 0f ? kind.Way == AnimalWay.Walks : animal.Grounded;
-            if (blocked && open && jumps) animal.Rise = JumpSpeed;
+            return motion.x != asked.x || motion.z != asked.z;
+        }
 
-            // A corner can hold it back even where the middle has room.
+        /// <summary>Turns it around when it can't get on. A corner can hold it back even where the middle has room.</summary>
+        void FreeIfStuck(Animal animal, bool blocked, float seconds)
+        {
             animal.Stuck = blocked ? animal.Stuck + seconds : Mathf.Max(0f, animal.Stuck - seconds * 0.5f);
             if (animal.Stuck < 0.7f) return;
             animal.Stuck = 0f;
             animal.Wait = Between(0.5f, 1f);
             Head(animal, animal.Heading + Between(90f, 270f));
+        }
+
+        void Fly(Animal animal, float seconds)
+        {
+            AnimalKind kind = animal.Kind;
+            animal.Heading += animal.Circling * seconds;
+            float before = animal.Yaw;
+            animal.Yaw = Mathf.MoveTowardsAngle(animal.Yaw, animal.Heading, FlyingTurnSpeed * seconds);
+            float turning = seconds > 0f ? Mathf.DeltaAngle(before, animal.Yaw) / seconds : 0f;
+            animal.Lean = Mathf.MoveTowards(animal.Lean, Mathf.Clamp(turning * 0.8f, -35f, 35f), 90f * seconds);
+
+            animal.LookWait -= seconds;
+            if (animal.LookWait <= 0f)
+            {
+                animal.LookWait = 0.2f;
+                LookDown(animal);
+            }
+            bool low = animal.Landing && HeightAboveGround(animal) < 2.5f;
+            animal.Speed = Mathf.MoveTowards(animal.Speed, kind.FlySpeed * (low ? 0.4f : 1f), Push * seconds);
+            float rise = animal.Landing ? low ? -SinkSpeed / 2f : -SinkSpeed : Mathf.Clamp(animal.Goal - animal.Position.y, -SinkSpeed, ClimbSpeed);
+            animal.Rise = Mathf.MoveTowards(animal.Rise, rise, Push * seconds);
+
+            bool blocked = Advance(animal, seconds);
+            if (blocked && !animal.Landing) animal.Rise = ClimbSpeed;
+            FreeIfStuck(animal, blocked, seconds);
+            if (!animal.Landing || !animal.Grounded) return;
+            animal.Flying = animal.Landing = false;
+            animal.Resting = true;
+            animal.Speed = 0f;
+            animal.Wait = Between(2f, 6f);
+        }
+
+        /// <summary>Finds out how high a bird has to fly to get over what is ahead, and if it can come down here.</summary>
+        void LookDown(Animal animal)
+        {
+            Vector3 ahead = animal.Position + Direction(animal.Yaw) * LookAhead;
+            bool known = FindGround(animal.Position, out Vector3 here, out ushort below) & FindGround(ahead, out Vector3 next, out _);
+            if (!known)
+            {
+                // The world ends here for now.
+                animal.Heading = YawOf(animal.Home - animal.Position);
+                animal.Circling = 0f;
+            }
+            animal.Goal = Mathf.Max(here.y, known ? next.y : here.y) + animal.Hover;
+            if (!Blocks.Get(below).IsLiquid || !animal.Landing) return;
+            animal.Landing = false;
+            animal.Wait = Mathf.Min(animal.Wait, 2f);
+        }
+
+        /// <summary>The height something under water wants to be at, between the ground and the surface.</summary>
+        float DepthGoal(Animal animal)
+        {
+            Vector3Int cell = Vector3Int.FloorToInt(animal.Position);
+            int bottom = cell.y, top = cell.y;
+            while (world.IsWater(new Vector3Int(cell.x, bottom - 1, cell.z))) bottom--;
+            while (world.IsWater(new Vector3Int(cell.x, top + 1, cell.z))) top++;
+            return Mathf.Lerp(bottom + 0.1f, top + ChunkMesher.WaterHeight - animal.Kind.Height - 0.1f, animal.Hover);
         }
 
         float HeightAboveGround(Animal animal)
