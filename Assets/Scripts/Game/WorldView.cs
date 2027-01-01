@@ -10,7 +10,6 @@ namespace MinerBuilder
     public sealed class WorldView : MonoBehaviour
     {
         [SerializeField, Tooltip("Seed for new worlds. 0 picks a random one.")] int newWorldSeed;
-        [SerializeField, Range(2, 16)] int viewRadius = 6;
         [SerializeField, Range(1, 8)] int chunksPerFrame = 2;
         [SerializeField, Range(1, 32)] int restylesPerFrame = 3;
         [SerializeField] Material blockMaterial;
@@ -30,6 +29,7 @@ namespace MinerBuilder
         readonly List<Vector2Int> toUnload = new List<Vector2Int>();
         readonly MeshData meshData = new MeshData(), waterData = new MeshData();
         Material material, water;
+        int viewRadius;
 
         public VoxelWorld World { get; private set; }
         public WorldFolder Folder { get; private set; }
@@ -54,7 +54,13 @@ namespace MinerBuilder
             OpenWorld();
             material = new Material(blockMaterial) { mainTexture = Atlas.Texture };
             water = new Material(waterMaterial) { mainTexture = Atlas.Texture };
+        }
 
+        void SetViewRadius(int chunks)
+        {
+            if (chunks == viewRadius) return;
+            viewRadius = chunks;
+            loadOrder.Clear();
             for (int z = -viewRadius; z <= viewRadius; z++)
             for (int x = -viewRadius; x <= viewRadius; x++)
             {
@@ -139,6 +145,8 @@ namespace MinerBuilder
                 if (views.TryGetValue(coord, out ChunkView view)) Rebuild(coord, view);
             }
 
+            // Follows the slider, also while the game is paused.
+            SetViewRadius(FogSetting.ChunksFor(FogSetting.End));
             Vector2Int center = ViewerChunk();
             Load(center);
             Unload(center);

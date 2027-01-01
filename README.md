@@ -171,7 +171,7 @@ The volume slider is in the main menu and the pause menu.
 
 ## Fog
 
-The **Fog distance** slider in the pause menu brings the fog closer, down to 32 blocks. All the way to the right is the furthest, 136 blocks, just before the loaded land ends.
+The **Fog distance** slider in the pause menu sets how far you can see, from 32 to 248 blocks. It starts at 136. Land is loaded as far as the fog reaches, so a shorter distance runs faster and a longer one needs a faster computer. After you raise it, the new land takes a few seconds to appear.
 
 ## Worlds
 

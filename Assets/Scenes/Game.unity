@@ -468,7 +468,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: MinerBuilder::MinerBuilder.WorldView
   newWorldSeed: 0
-  viewRadius: 9
   chunksPerFrame: 2
   restylesPerFrame: 3
   blockMaterial: {fileID: 2100000, guid: 10728144d04c2bdcedd45145e1b5c9bf, type: 2}

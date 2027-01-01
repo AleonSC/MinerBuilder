@@ -62,7 +62,7 @@ namespace MinerBuilder
             Ui.AddTextButton("Controls", panel, new Vector2(0f, 20f), size, Ui.Control, () => ShowControls(true));
             Ui.AddTextButton("Save and quit to main menu", panel, new Vector2(0f, -60f), size, Ui.Control, Quit);
             Ui.AddVolume(panel, new Vector2(0f, -127f));
-            Ui.AddSetting("Fog distance", panel, new Vector2(0f, -167f), UnderwaterView.Distance, value => UnderwaterView.Distance = value);
+            Ui.AddSetting("Fog distance", panel, new Vector2(0f, -167f), FogSetting.Slider, value => FogSetting.Slider = value);
             status = Ui.AddText("Status", panel, Ui.Center, new Vector2(0f, -244f), new Vector2(520f, 90f), 20, TextAnchor.MiddleCenter);
 
             controls = Ui.AddControls(screen.transform, Vector2.zero, () => ShowControls(false));
