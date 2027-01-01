@@ -62,6 +62,9 @@ namespace MinerBuilder
             return chunk;
         }
 
+        /// <summary>False if reading this chunk would have to generate it first.</summary>
+        public bool IsLoaded(Vector2Int coord) => chunks.ContainsKey(coord);
+
         public ushort GetBlock(int x, int y, int z)
         {
             if (y < 0) return Blocks.Bedrock;

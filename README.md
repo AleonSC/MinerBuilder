@@ -44,6 +44,20 @@ Worlds from before regions or water keep their old terrain. Make a new world to 
 - Dig next to water and it runs in and down, but never sideways into places that were already open.
 - Blocks and bits can be placed in water. Drops float.
 
+## Animals
+
+| Animal | Lives on |
+|---|---|
+| Rabbit | Green and golden grass |
+| Sheep | Green grass |
+| Deer | Golden grass, fallen petals |
+| Goat | Snow |
+| Lizard | Canyon rock |
+| Duck | Water |
+| Butterfly | Flowers, fallen petals |
+
+They wander about and run away when you get close. They can't be hurt and drop nothing. They aren't saved: new ones appear out of sight as you explore, and those far behind you disappear. Worlds from before have them too.
+
 ## Inventory and crafting
 
 You have 9 hotbar slots and 27 more behind E. Drops stay on the ground until someone picks them up, also after you quit.
@@ -187,6 +201,7 @@ Worlds are 384 blocks tall: at least 120 blocks of ground down to bedrock, and a
 - `Assets/Scripts/Game`: the components in the scene (world, player, mining and placing, breaking effects, screens).
 - `Assets/Resources/Blocks`: one folder per built-in style, each with one 16x16 PNG per block texture.
 - `Assets/Resources/Items`: one 16x16 PNG per item that isn't a block, and `hand.png` for the player's arm.
+- `Assets/Resources/Animals`: one 64x64 PNG for each look of an animal.
 - `Assets/Resources/Sounds`: every sound as a WAV file.
 
 **Change the land:** each region in `Landscape.cs` has its low ground in `BaseHeight`, its water in `AddWater`, its cliffs in `AddCliffs`, `Inside` and `IsRock`, its surface in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `LandGenerator.Latest` instead. Worlds from before regions keep the one in `TerrainGenerator.cs` that way.
@@ -203,6 +218,8 @@ Worlds are 384 blocks tall: at least 120 blocks of ground down to bedrock, and a
 
 Biomes only show up in worlds made by `TerrainGenerator`. New worlds get the regions of `Landscape` instead, until `LandGenerator.Latest` is set to `Biomes`. Then only new worlds get a new biome. Existing ones keep the biomes they started with. Changing, renaming or removing a biome does change the worlds that have it, everywhere the player hasn't built or mined.
 
+**Add an animal:** define it in `AnimalKind.cs` with where it lives, how it moves and the boxes it is made of, and add it to `AnimalKind.All`. Then add its PNGs to `Animals`, with the same import settings as the others. `AnimalPart.Picture` says where each box has its faces on them. How many there are around the player is `Most`, for each kind and in `Animals.cs` for all together.
+
 **Add a recipe:** add a line to `Recipe.All`. It shows up in the recipe book by itself.
 
 **Add something a machine makes:** add a line to `Process.All`.
@@ -216,3 +233,4 @@ Biomes only show up in worlds made by `TerrainGenerator`. New worlds get the reg
 ## Where later features plug in
 
 - **Power or bigger machines:** `VoxelWorld.Tick` runs everything that works by itself, and `Machine.Burn` is where fuel is used.
+- **Hunting:** `Animals` in `Animals.cs` has every animal with its `Box` to aim at, and `VoxelWorld.Drops.Add` puts something on the ground.

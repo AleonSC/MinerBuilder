@@ -1992,6 +1992,236 @@ namespace MinerBuilder.Tests
             Assert.AreEqual(0, CountHits(swing, 1f, false));
             Assert.AreEqual(Vector3.zero, swing.Current.Turn);
         }
+
+        /// <summary>Flat ground of one kind up to y = 9, with its chunks around the start loaded.</summary>
+        static VoxelWorld FieldOf(ushort ground)
+        {
+            var world = new VoxelWorld((chunk, coord) =>
+            {
+                for (int y = 0; y < 10; y++)
+                for (int z = 0; z < Chunk.Size; z++)
+                for (int x = 0; x < Chunk.Size; x++)
+                    chunk[x, y, z] = ground;
+            });
+            for (int x = -7; x <= 7; x++)
+            for (int z = -7; z <= 7; z++)
+                world.GetChunk(new Vector2Int(x, z));
+            return world;
+        }
+
+        static float FlatDistance(Vector3 a, Vector3 b) => new Vector2(a.x - b.x, a.z - b.z).magnitude;
+
+        [Test]
+        public void Animals_AppearWhereTheyLive()
+        {
+            foreach (AnimalKind kind in AnimalKind.All)
+            foreach (ushort ground in kind.LivesOn)
+            {
+                var animals = new Animals(FieldOf(ground), new System.Random(1));
+                for (int i = 0; i < 600; i++) animals.Tick(0.05f, new Vector3(0f, 10f, 0f), Vector3.forward);
+                Assert.IsTrue(animals.All.Any(animal => animal.Kind == kind), $"{kind.Name} on {Blocks.Get(ground).Name}");
+                Assert.LessOrEqual(animals.All.Count, Animals.Most);
+                foreach (Animal animal in animals.All) CollectionAssert.Contains(animal.Kind.LivesOn, ground);
+                foreach (AnimalKind each in AnimalKind.All) Assert.LessOrEqual(animals.All.Count(animal => animal.Kind == each), each.Most);
+            }
+
+            var none = new Animals(FieldOf(Blocks.Planks), new System.Random(1));
+            for (int i = 0; i < 600; i++) none.Tick(0.05f, new Vector3(0f, 10f, 0f), Vector3.forward);
+            Assert.AreEqual(0, none.All.Count);
+        }
+
+        [Test]
+        public void Animals_AppearOutOfSightAndGoWhenFarAway()
+        {
+            VoxelWorld world = FieldOf(Blocks.Grass);
+            var animals = new Animals(world, new System.Random(2));
+            Vector3 player = new Vector3(0f, 10f, 0f);
+            for (int i = 0; i < 120; i++) animals.Tick(0.05f, player, Vector3.forward);
+            Assert.Greater(animals.All.Count, 0);
+
+            // Everything from before is too far away now.
+            Animal[] before = animals.All.ToArray();
+            player.x = 300f;
+            var known = new HashSet<Animal>();
+            animals.Tick(0.05f, player, Vector3.forward);
+            Assert.IsFalse(animals.All.Any(animal => before.Contains(animal)));
+            Assert.AreEqual(0, animals.All.Count, "nothing may appear before its chunk is loaded");
+            Assert.IsFalse(world.IsLoaded(VoxelWorld.ChunkOf(300, 64)));
+
+            player.x = 0f;
+            for (int i = 0; i < 4000; i++)
+            {
+                animals.Tick(0.05f, player, Vector3.forward);
+                foreach (Animal animal in animals.All)
+                {
+                    if (!known.Add(animal)) continue;
+                    Vector3 way = animal.Position - player;
+                    float distance = FlatDistance(animal.Position, player);
+                    Assert.Greater(distance, Animals.Nearest - 5f);
+                    if (distance < Animals.SeenFrom - 5f) Assert.Less(way.z / distance, 0.6f, "appeared in plain view");
+                }
+            }
+            Assert.Greater(known.Count, 5);
+        }
+
+        [Test]
+        public void Animals_RunFromThePlayerAndCalmDown()
+        {
+            foreach (AnimalKind kind in AnimalKind.All)
+            {
+                var animals = new Animals(FieldOf(kind.LivesOn[0]), new System.Random(3));
+                float ground = kind.Way == AnimalWay.Swims ? 9f + ChunkMesher.WaterHeight : 10.01f;
+                var player = new Vector3(0.5f, 10f, 0.5f);
+                Animal animal = animals.Add(kind, new Vector3(1.5f, ground, 0.5f));
+                animals.Tick(0.02f, player, Vector3.forward);
+                Assert.IsTrue(animal.Fleeing, kind.Name);
+                for (int i = 0; i < 1000; i++) animals.Tick(0.02f, player, Vector3.forward);
+                Assert.Greater(FlatDistance(animal.Position, player), kind.Shy, kind.Name);
+                Assert.IsFalse(animal.Fleeing, kind.Name);
+            }
+        }
+
+        [Test]
+        public void Animals_StayOnTheirGround()
+        {
+            // An island with steep sides in a deep hole, and a pond in the middle of a field.
+            VoxelWorld island = FieldOf(Blocks.Snow), pond = FieldOf(Blocks.Snow);
+            for (int x = -14; x <= 14; x++)
+            for (int z = -14; z <= 14; z++)
+            {
+                bool inner = Mathf.Abs(x) <= 7 && Mathf.Abs(z) <= 7;
+                for (int y = 4; y < 10 && !inner; y++) island.SetBlock(new Vector3Int(x, y, z), Blocks.Air);
+                for (int y = 7; y < 10 && inner; y++) pond.SetBlock(new Vector3Int(x, y, z), Blocks.Water);
+            }
+
+            var far = new Vector3(0f, 10f, 60f);
+            var onIsland = new Animals(island, new System.Random(4));
+            var onPond = new Animals(pond, new System.Random(4));
+            var walkers = AnimalKind.All.Where(kind => kind.Way == AnimalWay.Walks).Select(kind => onIsland.Add(kind, new Vector3(0.5f, 10.01f, 0.5f))).ToArray();
+            Animal duck = onPond.Add(AnimalKind.Duck, new Vector3(0.5f, 9f + ChunkMesher.WaterHeight, 0.5f));
+            Animal goat = onPond.Add(AnimalKind.Goat, new Vector3(12.5f, 10.01f, 0.5f));
+            float gone = 0f;
+            for (int i = 0; i < 20000; i++)
+            {
+                onIsland.Tick(0.02f, far, Vector3.back);
+                onPond.Tick(0.02f, far, Vector3.back);
+                foreach (Animal walker in walkers) Assert.Greater(walker.Position.y, 9.9f, $"{walker.Kind.Name} fell off");
+                Assert.IsTrue(pond.IsWater(Vector3Int.FloorToInt(duck.Position)), "the duck left the water");
+                Assert.AreEqual(9f + ChunkMesher.WaterHeight, duck.Position.y, 0.4f);
+                Assert.Greater(goat.Position.y, 9.9f, "the goat fell in");
+                gone = Mathf.Max(gone, FlatDistance(duck.Position, new Vector3(0.5f, 0f, 0.5f)));
+            }
+            Assert.Greater(gone, 3f);
+            foreach (Animal walker in walkers) Assert.Greater(walker.Walked, 20f, walker.Kind.Name);
+        }
+
+        [Test]
+        public void Animals_JumpUpBlocksAndGetOutOfWaterAndWalls()
+        {
+            foreach (AnimalKind kind in AnimalKind.All)
+            {
+                if (kind.Way != AnimalWay.Walks) continue;
+                // A pit one block deep on one side and filled with water on the other. The player drives them out.
+                VoxelWorld world = FieldOf(Blocks.Grass);
+                for (int x = -2; x <= 2; x++)
+                for (int z = -2; z <= 2; z++)
+                    world.SetBlock(new Vector3Int(x, 9, z), Blocks.Air);
+                for (int x = 30; x <= 34; x++)
+                for (int z = -2; z <= 2; z++)
+                    world.SetBlock(new Vector3Int(x, 9, z), Blocks.Water);
+
+                foreach (float x in new[] { 0.5f, 32.5f })
+                {
+                    var animals = new Animals(world, new System.Random(5));
+                    Animal animal = animals.Add(kind, new Vector3(x, 9.01f, 0.5f));
+                    for (int i = 0; i < 500; i++) animals.Tick(0.02f, new Vector3(x - 1f, 10f, 0.5f), Vector3.forward);
+                    Assert.Greater(animal.Position.y, 9.95f, $"{kind.Name} at {x}");
+                    Assert.Greater(FlatDistance(animal.Position, new Vector3(x, 0f, 0.5f)), 2.5f, $"{kind.Name} at {x}");
+                }
+
+                var buried = new Animals(world, new System.Random(6));
+                Animal covered = buried.Add(kind, new Vector3(10.5f, 10.01f, 10.5f));
+                world.SetBlock(new Vector3Int(10, 10, 10), Blocks.Stone);
+                for (int i = 0; i < 200; i++) buried.Tick(0.02f, new Vector3(10f, 10f, 60f), Vector3.forward);
+                Assert.IsTrue(VoxelPhysics.IsFree(world, covered.Box), kind.Name);
+            }
+        }
+
+        [Test]
+        public void Animals_NeverEndUpInsideTheLand()
+        {
+            var world = new VoxelWorld(LandGenerator.Create(LandGenerator.Regions, 5, Biome.All).Generate);
+            foreach (Vector2Int middle in new[] { new Vector2Int(0, 0), new Vector2Int(384, 0), new Vector2Int(0, 384), new Vector2Int(-384, 0), new Vector2Int(0, -384) })
+            {
+                Vector2Int home = VoxelWorld.ChunkOf(middle.x, middle.y);
+                for (int x = -6; x <= 6; x++)
+                for (int z = -6; z <= 6; z++)
+                    world.GetChunk(home + new Vector2Int(x, z));
+                var animals = new Animals(world, new System.Random(7));
+                var seen = new HashSet<Animal>();
+                for (int i = 0; i < 6000; i++)
+                {
+                    // Runs in a circle and scares everything on it.
+                    float angle = i * 0.002f;
+                    var player = new Vector3(middle.x + Mathf.Cos(angle) * 40f, 0f, middle.y + Mathf.Sin(angle) * 40f);
+                    player.y = world.SurfaceY(Mathf.FloorToInt(player.x), Mathf.FloorToInt(player.z));
+                    animals.Tick(0.03f, player, Vector3.forward);
+                    foreach (Animal animal in animals.All)
+                    {
+                        seen.Add(animal);
+                        Assert.IsTrue(VoxelPhysics.IsFree(world, animal.Box), $"{animal.Kind.Name} is stuck at {animal.Position}");
+                    }
+                }
+                Assert.Greater(seen.Count, 5, $"around {middle}");
+            }
+        }
+
+        [Test]
+        public void AnimalModels_FitTheirPicturesAndFaceOut()
+        {
+            var models = new AnimalModels();
+            foreach (AnimalKind kind in AnimalKind.All)
+            {
+                var used = new Dictionary<Vector2Int, AnimalPart>();
+                foreach (AnimalPart part in kind.Parts)
+                for (int d = 0; d < 6; d++)
+                    foreach (Vector2Int pixel in AnimalModels.FaceOn(part, d).allPositionsWithin)
+                    {
+                        Assert.IsTrue(pixel.x >= 0 && pixel.y >= 0 && pixel.x < AnimalModels.PictureSize && pixel.y < AnimalModels.PictureSize, kind.Name);
+                        // Only parts that look the same share their pixels.
+                        if (used.TryGetValue(pixel, out AnimalPart other))
+                            Assert.IsTrue(other.Picture == part.Picture && other.Size == part.Size, $"{kind.Name} overlaps at {pixel}");
+                        used[pixel] = part;
+                    }
+
+                var mesh = new MeshData();
+                var animal = new Animal { Kind = kind, Yaw = 30f, Speed = kind.WalkSpeed, Walked = 0.3f, Bow = 0.5f, Age = 0.1f };
+                models.Add(mesh, animal, Vector3.zero);
+                Assert.Greater(mesh.Vertices.Count, 0);
+                for (int i = 0; i < mesh.Vertices.Count; i += 4)
+                {
+                    Vector3 up = mesh.Vertices[i + 1] - mesh.Vertices[i], right = mesh.Vertices[i + 3] - mesh.Vertices[i];
+                    Assert.AreEqual(1f, Vector3.Dot(Vector3.Cross(up.normalized, right.normalized), mesh.Normals[i]), 1e-3f, kind.Name);
+                }
+                // The feet are on the ground while it stands still.
+                mesh.Clear();
+                models.Add(mesh, new Animal { Kind = kind }, Vector3.zero);
+                if (kind.Way != AnimalWay.Flies) Assert.AreEqual(0f, mesh.Vertices.Min(vertex => vertex.y), 1e-4f, kind.Name);
+            }
+        }
+
+        [Test]
+        public void AnimalModels_ThereIsAPictureForEach()
+        {
+            foreach (string name in new AnimalModels().Pictures)
+            {
+                var picture = Resources.Load<Texture2D>($"Animals/{name}");
+                Assert.IsNotNull(picture, name);
+                Assert.IsTrue(picture.isReadable, name);
+                Assert.AreEqual(AnimalModels.PictureSize, picture.width, name);
+                Assert.AreEqual(AnimalModels.PictureSize, picture.height, name);
+            }
+        }
     }
 
     /// <summary>Cutting and filling whole cubes of voxels, by their lowest corner.</summary>
