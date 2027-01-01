@@ -18,8 +18,8 @@ RenderSettings:
   m_FogColor: {r: 0.6117647, g: 0.78431374, b: 0.91764706, a: 1}
   m_FogMode: 1
   m_FogDensity: 0.01
-  m_LinearFogStart: 50
-  m_LinearFogEnd: 88
+  m_LinearFogStart: 75
+  m_LinearFogEnd: 136
   m_AmbientSkyColor: {r: 0.62, g: 0.72, b: 0.84, a: 1}
   m_AmbientEquatorColor: {r: 0.5, g: 0.52, b: 0.54, a: 1}
   m_AmbientGroundColor: {r: 0.3, g: 0.26, b: 0.21, a: 1}
@@ -468,7 +468,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: MinerBuilder::MinerBuilder.WorldView
   newWorldSeed: 0
-  viewRadius: 6
+  viewRadius: 9
   chunksPerFrame: 2
   restylesPerFrame: 3
   blockMaterial: {fileID: 2100000, guid: 10728144d04c2bdcedd45145e1b5c9bf, type: 2}

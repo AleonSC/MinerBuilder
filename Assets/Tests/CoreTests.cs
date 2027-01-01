@@ -32,14 +32,51 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
-        public void Terrain_IsTheSameForTheSameSeed()
+        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(TerrainGenerator.Classic, TerrainGenerator.Latest)] byte terrain)
         {
-            var a = new VoxelWorld(new TerrainGenerator(5).Generate);
-            var b = new VoxelWorld(new TerrainGenerator(5).Generate);
+            var a = new VoxelWorld(TerrainGenerator.Create(terrain, 5).Generate);
+            var b = new VoxelWorld(TerrainGenerator.Create(terrain, 5).Generate);
             b.GetChunk(new Vector2Int(1, 0));
+            b.GetChunk(new Vector2Int(30, -12));
             for (int x = -20; x < 20; x++)
             for (int y = 0; y < Chunk.Height; y++)
                 Assert.AreEqual(a.GetBlock(x, y, 3), b.GetBlock(x, y, 3));
+        }
+
+        [Test]
+        public void Terrain_OfOldWorldsNeverChanges()
+        {
+            // Only changed chunks are saved, so any difference would show as a wall through an old world.
+            TerrainGenerator terrain = TerrainGenerator.Create(TerrainGenerator.Classic, 5);
+            uint sum = 0;
+            for (int i = -2; i < 2; i++)
+            {
+                var chunk = new Chunk();
+                terrain.Generate(chunk, new Vector2Int(i, i * 3));
+                for (int y = 0; y < Chunk.Height; y++)
+                for (int z = 0; z < Chunk.Size; z++)
+                for (int x = 0; x < Chunk.Size; x++)
+                    sum = unchecked(sum * 31 + chunk[x, y, z]);
+            }
+            Assert.AreEqual(4110087705u, sum);
+        }
+
+        [Test]
+        public void Landscape_StartsInAnOpenMeadowWithEveryRegionAround()
+        {
+            for (int seed = 1; seed <= 20; seed++)
+            {
+                var terrain = new Landscape(seed);
+                var world = new VoxelWorld(terrain.Generate);
+                Assert.AreEqual(Region.Meadow, terrain.RegionAt(0, 0));
+                Assert.Contains(world.GetBlock(new Vector3Int(0, world.SurfaceY(0, 0) - 1, 0)), new[] { Blocks.Grass, Blocks.DaisyGrass, Blocks.LavenderGrass });
+
+                var found = new HashSet<Region>();
+                for (int z = -480; z <= 480; z += 32)
+                for (int x = -480; x <= 480; x += 32)
+                    found.Add(terrain.RegionAt(x, z));
+                Assert.AreEqual(5, found.Count, $"seed {seed}");
+            }
         }
 
         [Test]
@@ -241,7 +278,7 @@ namespace MinerBuilder.Tests
             string path = TemporaryFolder();
             try
             {
-                var terrain = new TerrainGenerator(9);
+                TerrainGenerator terrain = TerrainGenerator.Create(TerrainGenerator.Latest, 9);
                 var looks = new BlockLooks();
                 looks.AddCustom(Blocks.Log, "Mine");
                 var folder = new WorldFolder(path, looks);
@@ -325,8 +362,19 @@ namespace MinerBuilder.Tests
                 Assert.AreEqual(10, loaded.Drops[0].Stack.UsesLeft);
                 Assert.AreEqual(state.Drops[0].Position, loaded.Drops[0].Position);
 
+                Assert.AreEqual(TerrainGenerator.Latest, loaded.Terrain);
+
                 string file = Path.Combine(path, "world.dat");
                 byte[] whole = File.ReadAllBytes(file);
+
+                // Version 3 had no terrain, which came right after the version and the seed.
+                var old = new List<byte>(whole) { [0] = 3 };
+                old.RemoveAt(5);
+                File.WriteAllBytes(file, old.ToArray());
+                loaded = folder.LoadState();
+                Assert.AreEqual(TerrainGenerator.Classic, loaded.Terrain, "old worlds keep their terrain");
+                Assert.AreEqual(state.Drops[0].Position, loaded.Drops[0].Position);
+
                 System.Array.Resize(ref whole, 20);
                 File.WriteAllBytes(file, whole);
                 Assert.AreEqual(-77, folder.LoadState().Seed, "a damaged file falls back to the backup");

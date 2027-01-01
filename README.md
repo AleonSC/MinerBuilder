@@ -23,6 +23,20 @@ Open the folder in Unity Hub and press Play. The game starts in the main menu, w
 3. Place the table and right-click it. Make sticks, then a wooden pickaxe.
 4. Mine 3 stone for a stone pickaxe and 8 for a furnace. Smelt iron ore for iron tools.
 
+## Regions
+
+A new world is made of large regions, each about 380 blocks across. You start in a meadow, and the other four are around it.
+
+| Region | What is there |
+|---|---|
+| Meadow | Low hills, daisies, lavender fields, wide oaks |
+| Blossom valley | Winding valleys, pink trees, fallen petals |
+| Autumn forest | Golden grass, orange and red trees |
+| Peaks | Snowy mountains, cliffs, pines |
+| Canyon | Mesas in red, orange and pale rock, sand between them. No trees |
+
+Worlds from before regions keep their old terrain. Make a new world to see them.
+
 ## Inventory and crafting
 
 You have 9 hotbar slots and 27 more behind E. Drops stay on the ground until someone picks them up, also after you quit.
@@ -54,9 +68,9 @@ Click a recipe on the right to lay it out, then click the result. Shift + click 
 
 | Tool | Best for |
 |---|---|
-| Pickaxe | Stone, ores, machines, pipes |
+| Pickaxe | Stone, rock, ores, machines, pipes |
 | Axe | Wood, leaves, chests |
-| Shovel | Dirt, grass, sand |
+| Shovel | Dirt, grass, sand, snow |
 | Chisel | Cutting bits. Stone lasts 512 uses, iron 2,048 and cuts faster. A cut takes one use for each block it reaches |
 
 | Material | Speed | Uses |
@@ -65,7 +79,7 @@ Click a recipe on the right to lay it out, then click the result. Shift + click 
 | Stone | 5x | 128 |
 | Iron | 8x | 256 |
 
-Stone and coal ore drop nothing without a pickaxe. Iron ore needs a stone pickaxe or better. The bar under a tool shows how much is left of it.
+Stone, canyon rock and coal ore drop nothing without a pickaxe. Iron ore needs a stone pickaxe or better. The bar under a tool shows how much is left of it.
 
 ## Chiselled blocks
 
@@ -158,6 +172,8 @@ Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, s
 - `Assets/Scripts/Game`: the components in the scene (world, player, mining and placing, breaking effects, screens).
 - `Assets/Resources/Blocks`: one folder per built-in style, each with one 16x16 PNG per block texture.
 - `Assets/Resources/Items`: one 16x16 PNG per item that isn't a block.
+
+**Change the land:** each region in `Landscape.cs` has its hills in `Height`, its ground in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `TerrainGenerator.Latest` instead. `ClassicTerrain.cs` is kept for old worlds that way.
 
 **Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG to every style folder with Read/Write enabled and compression off. Its bits are added by themselves.
 

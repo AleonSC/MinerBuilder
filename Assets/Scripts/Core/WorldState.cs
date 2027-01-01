@@ -10,10 +10,13 @@ namespace MinerBuilder
     /// </summary>
     public sealed class WorldState
     {
-        // Version 1 counted items in whole blocks instead of voxels. Version 3 added what lies on the ground.
-        const byte Version = 3;
+        // Version 1 counted items in whole blocks instead of voxels. Version 3 added what lies on the ground
+        // and version 4 the terrain.
+        const byte Version = 4;
 
         public int Seed;
+        /// <summary>Which terrain the untouched parts are made with. See <see cref="TerrainGenerator.Create"/>.</summary>
+        public byte Terrain = TerrainGenerator.Latest;
         /// <summary>False until the player has been in the world.</summary>
         public bool HasPlayer;
         public Vector3 Position;
@@ -29,6 +32,7 @@ namespace MinerBuilder
         {
             writer.Write(Version);
             writer.Write(Seed);
+            writer.Write(Terrain);
             writer.Write(HasPlayer);
             WritePosition(writer, Position);
             writer.Write(Yaw);
@@ -61,6 +65,7 @@ namespace MinerBuilder
             var state = new WorldState
             {
                 Seed = reader.ReadInt32(),
+                Terrain = version < 4 ? TerrainGenerator.Classic : reader.ReadByte(),
                 HasPlayer = reader.ReadBoolean(),
                 Position = ReadPosition(reader),
                 Yaw = reader.ReadSingle(),
@@ -68,6 +73,9 @@ namespace MinerBuilder
                 SelectedSlot = reader.ReadInt32(),
                 Items = new ItemStack[ReadCount(reader)],
             };
+
+            if (state.Terrain < TerrainGenerator.Classic || state.Terrain > TerrainGenerator.Latest)
+                throw new InvalidDataException($"Unknown terrain {state.Terrain}.");
 
             var bits = new List<ItemStack>();
             for (int i = 0; i < state.Items.Length; i++)

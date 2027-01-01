@@ -100,6 +100,10 @@ namespace MinerBuilder
         public const ushort StonePickaxe = 24, StoneAxe = 25, StoneShovel = 26;
         public const ushort IronPickaxe = 27, IronAxe = 28, IronShovel = 29;
         public const ushort StoneChisel = 30, IronChisel = 31;
+        public const ushort DaisyGrass = 32, LavenderGrass = 33, PetalGrass = 34, GoldenGrass = 35;
+        public const ushort BlossomLeaves = 36, OrangeLeaves = 37, RedLeaves = 38, PineLeaves = 39;
+        public const ushort Snow = 40;
+        public const ushort RedRock = 41, OrangeRock = 42, PaleRock = 43;
         /// <summary>Marks a place that holds a <see cref="CarvedBlock"/>. Never an item.</summary>
         public const ushort Carved = ushort.MaxValue;
 
@@ -142,6 +146,18 @@ namespace MinerBuilder
             DefineTools(IronPickaxe, "Iron", tier: 3, speed: 8f, uses: 256);
             DefineTool(StoneChisel, "Stone", ToolKind.Chisel, tier: 2, speed: 5f, uses: 512);
             DefineTool(IronChisel, "Iron", ToolKind.Chisel, tier: 3, speed: 8f, uses: 2048);
+            Define(DaisyGrass, "Daisy Grass", 0.8f, "grass_side", top: "daisy_top", bottom: "dirt", drop: Dirt, minedWith: ToolKind.Shovel);
+            Define(LavenderGrass, "Lavender Grass", 0.8f, "grass_side", top: "lavender_top", bottom: "dirt", drop: Dirt, minedWith: ToolKind.Shovel);
+            Define(PetalGrass, "Petal Grass", 0.8f, "grass_side", top: "petal_top", bottom: "dirt", drop: Dirt, minedWith: ToolKind.Shovel);
+            Define(GoldenGrass, "Golden Grass", 0.8f, "golden_grass_side", top: "golden_grass_top", bottom: "dirt", drop: Dirt, minedWith: ToolKind.Shovel);
+            Define(BlossomLeaves, "Blossom Leaves", 0.3f, "blossom_leaves", minedWith: ToolKind.Axe);
+            Define(OrangeLeaves, "Orange Leaves", 0.3f, "orange_leaves", minedWith: ToolKind.Axe);
+            Define(RedLeaves, "Red Leaves", 0.3f, "red_leaves", minedWith: ToolKind.Axe);
+            Define(PineLeaves, "Pine Leaves", 0.3f, "pine_leaves", minedWith: ToolKind.Axe);
+            Define(Snow, "Snow", 0.5f, "snow", minedWith: ToolKind.Shovel);
+            Define(RedRock, "Red Rock", 4f, "red_rock", minedWith: ToolKind.Pickaxe, minTier: 1);
+            Define(OrangeRock, "Orange Rock", 4f, "orange_rock", minedWith: ToolKind.Pickaxe, minTier: 1);
+            Define(PaleRock, "Pale Rock", 4f, "pale_rock", minedWith: ToolKind.Pickaxe, minTier: 1);
 
             // These go last, so their ids are free to move when something is added above.
             int count = types.Count;
