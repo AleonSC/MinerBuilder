@@ -80,7 +80,7 @@ namespace MinerBuilder
             }
 
             State ??= new WorldState { Seed = newWorldSeed != 0 ? newWorldSeed : new System.Random().Next(1, int.MaxValue) };
-            TerrainGenerator terrain = TerrainGenerator.Create(State.Terrain, State.Seed);
+            LandGenerator terrain = LandGenerator.Create(State.Land, State.Seed, State.Biomes);
             World = new VoxelWorld((chunk, coord) =>
             {
                 if (!LoadChunk(chunk, coord, terrain)) terrain.Generate(chunk, coord);
@@ -89,7 +89,7 @@ namespace MinerBuilder
             foreach ((ItemStack stack, Vector3 position) in State.Drops) World.Drops.Add(stack, position, Vector3.zero);
         }
 
-        bool LoadChunk(Chunk chunk, Vector2Int coord, TerrainGenerator terrain)
+        bool LoadChunk(Chunk chunk, Vector2Int coord, LandGenerator terrain)
         {
             if (!CanSave) return false;
             try

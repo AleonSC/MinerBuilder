@@ -11,7 +11,7 @@ namespace MinerBuilder
     /// rock pillars, autumn forests split by gorges, sharp peaks and red canyons. Every world starts in a meadow
     /// with the other four around it.
     /// </summary>
-    public sealed class Landscape : TerrainGenerator
+    public sealed class Landscape : LandGenerator
     {
         public const int RegionSize = 384;
         const int RegionCount = 5;
@@ -27,7 +27,7 @@ namespace MinerBuilder
         const int ArchCell = 112;
         const int ArchReach = 32;
         // Heights in here count from the bottom of the land. Plain ground goes on for this many blocks below it.
-        const int Lift = AddedDepth;
+        const int Lift = TerrainGenerator.AddedDepth;
         const int LandHeight = 128;
         const int CanyonFloor = 22;
         // How far from the water the ground is shaped into a shore.

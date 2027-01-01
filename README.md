@@ -189,7 +189,7 @@ Worlds are 384 blocks tall: at least 120 blocks of ground down to bedrock, and a
 - `Assets/Resources/Items`: one 16x16 PNG per item that isn't a block, and `hand.png` for the player's arm.
 - `Assets/Resources/Sounds`: every sound as a WAV file.
 
-**Change the land:** each region in `Landscape.cs` has its low ground in `BaseHeight`, its water in `AddWater`, its cliffs in `AddCliffs`, `Inside` and `IsRock`, its surface in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `TerrainGenerator.Latest` instead. `ClassicTerrain.cs` is kept for old worlds that way.
+**Change the land:** each region in `Landscape.cs` has its low ground in `BaseHeight`, its water in `AddWater`, its cliffs in `AddCliffs`, `Inside` and `IsRock`, its surface in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `LandGenerator.Latest` instead. Worlds from before regions keep the one in `TerrainGenerator.cs` that way.
 
 **Change a sound:** replace its file. Files that only differ in the number at the end are variations, and the game picks one at random. Add another number for more variety.
 
@@ -198,6 +198,10 @@ Worlds are 384 blocks tall: at least 120 blocks of ground down to bedrock, and a
 **Add a block that holds items:** also pass `slots:` in its `Define` line. Opening, saving, mining and pipes then work like with a chest.
 
 **Add an item:** add an id and a `DefineItem` line (or `DefineTools` for a new tool material) in `Blocks.cs`, then add its PNG to `Items`. See-through pixels stay empty.
+
+**Add a biome:** define it in `Biome.cs` with its name, ground height, top blocks and trees, and add it to `Biome.All`. `BiomeMap` gives each one areas about 192 blocks wide and blends the ground between them. Right now there is one, Wooded Hills. Stone and ores are the same in every biome.
+
+Biomes only show up in worlds made by `TerrainGenerator`. New worlds get the regions of `Landscape` instead, until `LandGenerator.Latest` is set to `Biomes`. Then only new worlds get a new biome. Existing ones keep the biomes they started with. Changing, renaming or removing a biome does change the worlds that have it, everywhere the player hasn't built or mined.
 
 **Add a recipe:** add a line to `Recipe.All`. It shows up in the recipe book by itself.
 

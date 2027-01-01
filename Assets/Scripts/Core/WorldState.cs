@@ -5,18 +5,21 @@ using UnityEngine;
 namespace MinerBuilder
 {
     /// <summary>
-    /// Everything about a saved world except its blocks. Blocks and looks are written by name, so
-    /// old saves still load after the lists of blocks and looks change.
+    /// Everything about a saved world except its blocks. Blocks, looks and biomes are written by
+    /// name, so old saves still load after those lists change.
     /// </summary>
     public sealed class WorldState
     {
         // Version 1 counted items in whole blocks instead of voxels. Version 3 added what lies on the ground.
-        // Version 4 moved everything up when worlds got taller and version 5 added the terrain.
-        const byte Version = 5;
+        // Version 4 moved everything up when worlds got taller. Version 5 added the biomes
+        // and version 6 which kind of land it is.
+        const byte Version = 6;
 
         public int Seed;
-        /// <summary>Which terrain the untouched parts are made with. See <see cref="TerrainGenerator.Create"/>.</summary>
-        public byte Terrain = TerrainGenerator.Latest;
+        /// <summary>What makes the untouched parts. See <see cref="LandGenerator.Create"/>.</summary>
+        public byte Land = LandGenerator.Latest;
+        /// <summary>What the world is made of, unless its land has regions. Biomes added to the game later stay out, so its land never changes.</summary>
+        public IReadOnlyList<Biome> Biomes = Biome.All;
         /// <summary>False until the player has been in the world.</summary>
         public bool HasPlayer;
         public Vector3 Position;
@@ -32,7 +35,6 @@ namespace MinerBuilder
         {
             writer.Write(Version);
             writer.Write(Seed);
-            writer.Write(Terrain);
             writer.Write(HasPlayer);
             WritePosition(writer, Position);
             writer.Write(Yaw);
@@ -55,6 +57,10 @@ namespace MinerBuilder
                 stack.Write(writer);
                 WritePosition(writer, position);
             }
+
+            writer.Write(Biomes.Count);
+            foreach (Biome biome in Biomes) writer.Write(biome.Name);
+            writer.Write(Land);
         }
 
         public static WorldState Read(BinaryReader reader, BlockLooks looks)
@@ -62,21 +68,16 @@ namespace MinerBuilder
             byte version = reader.ReadByte();
             if (version < 1 || version > Version) throw new InvalidDataException($"Unknown world version {version}.");
 
-            Vector3 moved = version < 4 ? Vector3.up * TerrainGenerator.AddedDepth : Vector3.zero;
             var state = new WorldState
             {
                 Seed = reader.ReadInt32(),
-                Terrain = version < 5 ? TerrainGenerator.Classic : reader.ReadByte(),
                 HasPlayer = reader.ReadBoolean(),
-                Position = ReadPosition(reader) + moved,
+                Position = ReadPosition(reader),
                 Yaw = reader.ReadSingle(),
                 Pitch = reader.ReadSingle(),
                 SelectedSlot = reader.ReadInt32(),
                 Items = new ItemStack[ReadCount(reader)],
             };
-
-            if (state.Terrain < TerrainGenerator.Classic || state.Terrain > TerrainGenerator.Latest)
-                throw new InvalidDataException($"Unknown terrain {state.Terrain}.");
 
             var bits = new List<ItemStack>();
             for (int i = 0; i < state.Items.Length; i++)
@@ -101,11 +102,32 @@ namespace MinerBuilder
             for (int i = 0; i < dropCount; i++)
             {
                 ItemStack stack = ItemStack.Read(reader);
-                Vector3 position = ReadPosition(reader) + moved;
+                Vector3 position = ReadPosition(reader);
                 ItemStack loose = stack.TakeLooseBits();
                 if (!stack.IsEmpty) state.Drops.Add((stack, position));
                 if (!loose.IsEmpty) state.Drops.Add((loose, position));
             }
+
+            // Before biomes and taller worlds were put together, each had its own version 4. The one with biomes wasn't moved up yet.
+            bool hasBiomes = version > 4 || (version == 4 && reader.BaseStream.Position < reader.BaseStream.Length);
+            if (version < 4 || (version == 4 && hasBiomes))
+            {
+                Vector3 up = Vector3.up * TerrainGenerator.AddedDepth;
+                state.Position += up;
+                for (int i = 0; i < state.Drops.Count; i++) state.Drops[i] = (state.Drops[i].Stack, state.Drops[i].Position + up);
+            }
+
+            var biomes = new List<Biome>();
+            int biomeCount = hasBiomes ? ReadCount(reader) : 0;
+            for (int i = 0; i < biomeCount; i++)
+            {
+                string name = reader.ReadString();
+                foreach (Biome biome in Biome.All)
+                    if (biome.Name == name) biomes.Add(biome);
+            }
+            if (biomes.Count == 0) biomes.Add(Biome.WoodedHills);
+            state.Biomes = biomes;
+            state.Land = version < 6 ? LandGenerator.Biomes : reader.ReadByte();
             return state;
         }
 

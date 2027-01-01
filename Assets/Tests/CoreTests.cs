@@ -33,10 +33,10 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
-        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(TerrainGenerator.Classic, TerrainGenerator.Latest)] byte terrain)
+        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(LandGenerator.Biomes, LandGenerator.Regions)] byte land)
         {
-            var a = new VoxelWorld(TerrainGenerator.Create(terrain, 5).Generate);
-            var b = new VoxelWorld(TerrainGenerator.Create(terrain, 5).Generate);
+            var a = new VoxelWorld(LandGenerator.Create(land, 5, Biome.All).Generate);
+            var b = new VoxelWorld(LandGenerator.Create(land, 5, Biome.All).Generate);
             b.GetChunk(new Vector2Int(1, 0));
             b.GetChunk(new Vector2Int(30, -12));
             for (int x = -20; x < 20; x++)
@@ -44,22 +44,45 @@ namespace MinerBuilder.Tests
                 Assert.AreEqual(a.GetBlock(x, y, 3), b.GetBlock(x, y, 3));
         }
 
+        /// <summary>Worlds only save the chunks a player changed, so the ground around those must never change.</summary>
         [Test]
-        public void Terrain_OfOldWorldsNeverChanges()
+        public void Terrain_OfWoodedHills_StaysAsItWas()
         {
-            // Only changed chunks are saved, so any difference would show as a wall through an old world.
-            TerrainGenerator terrain = TerrainGenerator.Create(TerrainGenerator.Classic, 5);
-            uint sum = 0;
-            for (int i = -2; i < 2; i++)
+            var world = new VoxelWorld(new TerrainGenerator(9, new[] { Biome.WoodedHills }).Generate);
+            uint sum = 2166136261;
+            for (int x = -64; x < 64; x++)
+            for (int z = -64; z < 64; z++)
+            for (int y = 0; y < Chunk.Height; y++)
+                sum = unchecked((sum ^ world.GetBlock(x, y, z)) * 16777619);
+            Assert.AreEqual(2698083688u, sum);
+        }
+
+        [Test]
+        public void Biomes_GetTheirOwnGroundAndMeetWithoutCliffs()
+        {
+            var low = new Biome { Name = "Low", Relief = new Relief(5f, 0f, 0f), Surface = Blocks.Sand, Soil = Blocks.Sand };
+            var high = new Biome
             {
-                var chunk = new Chunk();
-                terrain.Generate(chunk, new Vector2Int(i, i * 3));
-                for (int y = 0; y < TerrainGenerator.AddedDepth + 64; y++)
-                for (int z = 0; z < Chunk.Size; z++)
-                for (int x = 0; x < Chunk.Size; x++)
-                    sum = unchecked(sum * 31 + chunk[x, y, z]);
+                Name = "High", Relief = new Relief(25f, 0f, 0f), Surface = Blocks.Grass, Soil = Blocks.Dirt,
+                TreeChance = 1f, Trunk = Blocks.Log, Leaves = Blocks.Leaves,
+            };
+            var terrain = new TerrainGenerator(3, new[] { low, high });
+            var world = new VoxelWorld(terrain.Generate);
+            int lows = 0, highs = 0;
+            for (int x = -400; x < 400; x += 3)
+            for (int z = -400; z < 400; z += 3)
+            {
+                int ground = terrain.GroundHeight(x, z, out Biome biome);
+                if (ground == 5 && biome == low) lows++;
+                if (ground == 25 && biome == high) highs++;
+                Assert.LessOrEqual(Mathf.Abs(ground - terrain.GroundHeight(x + 1, z, out _)), 3, $"at {x}, {z}");
+                Assert.LessOrEqual(Mathf.Abs(ground - terrain.GroundHeight(x, z + 1, out _)), 3, $"at {x}, {z}");
+                // The top block is the biome's own, unless a tree stands on it.
+                Assert.AreEqual(biome.Surface, world.GetBlock(x, ground, z));
+                if (biome == low) Assert.AreNotEqual(Blocks.Log, world.GetBlock(x, ground + 1, z));
             }
-            Assert.AreEqual(708706778u, sum);
+            Assert.Greater(lows, 5000);
+            Assert.Greater(highs, 5000);
         }
 
         [Test]
@@ -210,11 +233,11 @@ namespace MinerBuilder.Tests
         [Test]
         public void Terrain_IsDeepWithOneLayerOfBedrock()
         {
-            var terrain = new ClassicTerrain(5);
+            var terrain = new TerrainGenerator(5, new[] { Biome.WoodedHills });
             var world = new VoxelWorld(terrain.Generate);
             for (int x = -40; x < 40; x++)
             {
-                int ground = terrain.GroundHeight(x, 7);
+                int ground = terrain.GroundHeight(x, 7, out _);
                 Assert.That(ground, Is.InRange(128, 150));
                 Assert.AreEqual(Blocks.Bedrock, world.GetBlock(x, 0, 7));
                 for (int y = 1; y <= ground; y++)
@@ -231,7 +254,7 @@ namespace MinerBuilder.Tests
         [Test]
         public void Mesher_ShowsHolesInPackedGround()
         {
-            var world = new VoxelWorld(new ClassicTerrain(5).Generate);
+            var world = new VoxelWorld(new TerrainGenerator(5, Biome.All).Generate);
             var mesh = new MeshData();
             int Faces()
             {
@@ -448,7 +471,7 @@ namespace MinerBuilder.Tests
             string path = TemporaryFolder();
             try
             {
-                TerrainGenerator terrain = TerrainGenerator.Create(TerrainGenerator.Latest, 9);
+                LandGenerator terrain = LandGenerator.Create(LandGenerator.Latest, 9, Biome.All);
                 var looks = new BlockLooks();
                 looks.AddCustom(Blocks.Log, "Mine");
                 var folder = new WorldFolder(path, looks);
@@ -525,7 +548,7 @@ namespace MinerBuilder.Tests
             var looks = new BlockLooks();
             var chunk = new Chunk();
             stream.Position = 0;
-            ChunkCodec.Read(stream, chunk, looks, fresh => new ClassicTerrain(5).Generate(fresh, Vector2Int.zero));
+            ChunkCodec.Read(stream, chunk, looks, fresh => new TerrainGenerator(5, Biome.All).Generate(fresh, Vector2Int.zero));
 
             void Check(Chunk c)
             {
@@ -584,19 +607,18 @@ namespace MinerBuilder.Tests
                 Assert.AreEqual(10, loaded.Drops[0].Stack.UsesLeft);
                 Assert.AreEqual(state.Drops[0].Position, loaded.Drops[0].Position);
 
-                Assert.AreEqual(TerrainGenerator.Latest, loaded.Terrain);
+                Assert.AreEqual(LandGenerator.Latest, loaded.Land);
 
                 string file = Path.Combine(path, "world.dat");
                 byte[] whole = File.ReadAllBytes(file);
 
-                // Before version 5 there was no terrain, which comes right after the version and the seed.
-                var old = new List<byte>(whole) { [0] = 4 };
-                old.RemoveAt(5);
-                WorldState read = WorldState.Read(new BinaryReader(new MemoryStream(old.ToArray())), looks);
-                Assert.AreEqual(TerrainGenerator.Classic, read.Terrain, "old worlds keep their terrain");
-                Assert.AreEqual(state.Position, read.Position);
+                byte[] old = (byte[])whole.Clone();
+                old[0] = 5;
+                WorldState before = WorldState.Read(new BinaryReader(new MemoryStream(old)), looks);
+                Assert.AreEqual(LandGenerator.Biomes, before.Land, "worlds from before regions keep their land");
+                Assert.AreEqual(state.Position, before.Position);
                 old[0] = 3;
-                WorldState moved = WorldState.Read(new BinaryReader(new MemoryStream(old.ToArray())), looks);
+                WorldState moved = WorldState.Read(new BinaryReader(new MemoryStream(old)), looks);
                 Vector3 up = Vector3.up * TerrainGenerator.AddedDepth;
                 Assert.AreEqual(state.Position + up, moved.Position, "worlds from before they got taller move up");
                 Assert.AreEqual(state.Drops[0].Position + up, moved.Drops[0].Position);
@@ -612,6 +634,31 @@ namespace MinerBuilder.Tests
             {
                 if (Directory.Exists(path)) Directory.Delete(path, true);
             }
+        }
+
+        [Test]
+        public void Save_WorldKeepsTheBiomesItStartedWith()
+        {
+            var looks = new BlockLooks();
+            var stream = new MemoryStream();
+            var gone = new Biome { Name = "No longer in the game" };
+            new WorldState { Biomes = new[] { gone, Biome.WoodedHills } }.Write(new BinaryWriter(stream), looks);
+            byte[] saved = stream.ToArray();
+            WorldState loaded = WorldState.Read(new BinaryReader(new MemoryStream(saved)), looks);
+            CollectionAssert.AreEqual(new[] { Biome.WoodedHills }, loaded.Biomes);
+
+            // One kind of version 4 had biomes but wasn't moved up yet.
+            saved[0] = 4;
+            loaded = WorldState.Read(new BinaryReader(new MemoryStream(saved)), looks);
+            CollectionAssert.AreEqual(new[] { Biome.WoodedHills }, loaded.Biomes);
+            Assert.AreEqual(Vector3.up * TerrainGenerator.AddedDepth, loaded.Position);
+
+            // The other kind was moved up and ended before the biomes.
+            int biomeBytes = 4 + 1 + gone.Name.Length + 1 + Biome.WoodedHills.Name.Length + 1;
+            System.Array.Resize(ref saved, saved.Length - biomeBytes);
+            loaded = WorldState.Read(new BinaryReader(new MemoryStream(saved)), looks);
+            CollectionAssert.AreEqual(new[] { Biome.WoodedHills }, loaded.Biomes);
+            Assert.AreEqual(Vector3.zero, loaded.Position);
         }
 
         [Test]
