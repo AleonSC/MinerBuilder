@@ -36,6 +36,8 @@ namespace MinerBuilder
         public bool IsSorter;
         /// <summary>True for blocks that open the big crafting grid.</summary>
         public bool IsTable;
+        /// <summary>What its sounds start with: stone, wood, soil, sand, leaves or metal.</summary>
+        public string Sound;
 
         /// <summary>The kind of tool that mines it faster.</summary>
         public ToolKind MinedWith;
@@ -120,20 +122,20 @@ namespace MinerBuilder
             Define(Grass, "Grass", 0.8f, "grass_side", top: "grass_top", bottom: "dirt", drop: Dirt, minedWith: ToolKind.Shovel);
             Define(Dirt, "Dirt", 0.7f, "dirt", minedWith: ToolKind.Shovel);
             Define(Stone, "Stone", 5f, "stone", minedWith: ToolKind.Pickaxe, minTier: 1);
-            Define(Sand, "Sand", 0.6f, "sand", minedWith: ToolKind.Shovel);
+            Define(Sand, "Sand", 0.6f, "sand", sound: "sand", minedWith: ToolKind.Shovel);
             Define(Log, "Log", 1.8f, "log_side", top: "log_top", bottom: "log_top", burns: 10f, minedWith: ToolKind.Axe);
-            Define(Leaves, "Leaves", 0.3f, "leaves", minedWith: ToolKind.Axe);
+            Define(Leaves, "Leaves", 0.3f, "leaves", sound: "leaves", minedWith: ToolKind.Axe);
             Define(CoalOre, "Coal Ore", 6f, "coal_ore", burns: 40f, minedWith: ToolKind.Pickaxe, minTier: 1);
             Define(IronOre, "Iron Ore", 8f, "iron_ore", minedWith: ToolKind.Pickaxe, minTier: 2);
-            Define(Bedrock, "Bedrock", -1f, "bedrock");
+            Define(Bedrock, "Bedrock", -1f, "bedrock", sound: "stone");
             Define(Chest, "Chest", 1.5f, "chest_side", top: "chest_top", bottom: "chest_top", slots: 27, minedWith: ToolKind.Axe);
-            Define(Pipe, "Pipe", 0.3f, "pipe", isPipe: true, minedWith: ToolKind.Pickaxe);
+            Define(Pipe, "Pipe", 0.3f, "pipe", isPipe: true, sound: "metal", minedWith: ToolKind.Pickaxe);
             Define(Furnace, "Furnace", 3f, "furnace_side", top: "furnace_top", bottom: "furnace_top", isMachine: true, minedWith: ToolKind.Pickaxe);
-            Define(Crusher, "Crusher", 3f, "crusher_side", top: "crusher_top", bottom: "crusher_top", isMachine: true, minedWith: ToolKind.Pickaxe);
-            Define(Iron, "Iron", 5f, "iron", minedWith: ToolKind.Pickaxe);
-            Define(CrushedIron, "Crushed Iron", 0.8f, "crushed_iron", minedWith: ToolKind.Shovel);
+            Define(Crusher, "Crusher", 3f, "crusher_side", top: "crusher_top", bottom: "crusher_top", isMachine: true, sound: "metal", minedWith: ToolKind.Pickaxe);
+            Define(Iron, "Iron", 5f, "iron", sound: "metal", minedWith: ToolKind.Pickaxe);
+            Define(CrushedIron, "Crushed Iron", 0.8f, "crushed_iron", sound: "sand", minedWith: ToolKind.Shovel);
             Define(Brick, "Brick", 4f, "brick", minedWith: ToolKind.Pickaxe);
-            Define(SortingPipe, "Sorting Pipe", 0.3f, "sorting_pipe", isPipe: true, isSorter: true, minedWith: ToolKind.Pickaxe);
+            Define(SortingPipe, "Sorting Pipe", 0.3f, "sorting_pipe", isPipe: true, isSorter: true, sound: "metal", minedWith: ToolKind.Pickaxe);
             Define(Planks, "Planks", 1.5f, "planks", burns: 5f, minedWith: ToolKind.Axe);
             Define(CraftingTable, "Crafting Table", 1.5f, "table_side", top: "table_top", bottom: "planks", isTable: true, minedWith: ToolKind.Axe);
             DefineItem(Stick, "Stick", "stick", burns: 2f);
@@ -161,7 +163,7 @@ namespace MinerBuilder
 
         static void Define(ushort id, string name, float hardness, string side, string top = null, string bottom = null,
             ushort drop = Air, int slots = 0, bool isPipe = false, bool isMachine = false, float burns = 0f, bool isSorter = false,
-            bool isTable = false, ToolKind minedWith = ToolKind.None, int minTier = 0)
+            bool isTable = false, ToolKind minedWith = ToolKind.None, int minTier = 0, string sound = null)
         {
             Add(new BlockType
             {
@@ -177,6 +179,7 @@ namespace MinerBuilder
                 Burns = burns,
                 MinedWith = minedWith,
                 MinTier = minTier,
+                Sound = sound ?? (minedWith == ToolKind.Axe ? "wood" : minedWith == ToolKind.Shovel ? "soil" : "stone"),
                 Side = Texture(textures, side),
                 Top = Texture(textures, top ?? side),
                 Bottom = Texture(textures, bottom ?? side),

@@ -83,7 +83,11 @@ namespace MinerBuilder
             button.targetGraphic = image;
             // Keyboard focus would let Space, the jump key, press the last button again.
             button.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.None };
-            button.onClick.AddListener(() => onClick());
+            button.onClick.AddListener(() =>
+            {
+                Sounds.Play("click");
+                onClick();
+            });
             return button;
         }
 
@@ -156,6 +160,21 @@ namespace MinerBuilder
             slider.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.None };
             slider.onValueChanged.AddListener(value => onChange(value));
             return slider;
+        }
+
+        /// <summary>The volume of the whole game, which is remembered. Clicks along so the change can be heard.</summary>
+        public static void AddVolume(Transform parent, Vector2 position)
+        {
+            AddShadowText("Volume Label", parent, Center, position + new Vector2(-160f, 0f), new Vector2(120f, 40f), 24, TextAnchor.MiddleLeft).text = "Volume";
+            float nextClick = 0f;
+            UnityEngine.UI.Slider slider = AddSlider("Volume", parent, position + new Vector2(60f, 0f), new Vector2(320f, 22f), value =>
+            {
+                Sounds.Volume = value;
+                if (Time.unscaledTime < nextClick) return;
+                nextClick = Time.unscaledTime + 0.12f;
+                Sounds.Play("click");
+            });
+            slider.SetValueWithoutNotify(Sounds.Volume);
         }
 
         public static void Stretch(RectTransform rect, float margin)

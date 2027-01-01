@@ -142,6 +142,12 @@ Aim at a block and press F. Pick a look, then use it on just that block (or ever
 
 Your looks are saved as PNGs in `Looks/<block name>` inside Unity's [persistent data folder](https://docs.unity3d.com/ScriptReference/Application-persistentDataPath.html). You can also put your own there: 48x16 (top, side, bottom from left to right) or 16x16 for every face. To delete a look, delete its file. Changes there show up the next time you press Play.
 
+## Sounds
+
+Steps, mining and placing sound like the material: stone, wood, soil, sand, leaves or metal. Machines can be heard from up to 24 blocks away. There is wind and birdsong outside, and dripping deep underground.
+
+The volume slider is in the main menu and the pause menu.
+
 ## Worlds
 
 Click Play in the main menu to open, make or delete a world. To switch worlds while playing, press Esc and choose **Save and quit to main menu**.
@@ -158,8 +164,11 @@ Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, s
 - `Assets/Scripts/Game`: the components in the scene (world, player, mining and placing, breaking effects, screens).
 - `Assets/Resources/Blocks`: one folder per built-in style, each with one 16x16 PNG per block texture.
 - `Assets/Resources/Items`: one 16x16 PNG per item that isn't a block.
+- `Assets/Resources/Sounds`: every sound as a WAV file.
 
-**Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG to every style folder with Read/Write enabled and compression off. Its bits are added by themselves.
+**Change a sound:** replace its file. Files that only differ in the number at the end are variations, and the game picks one at random. Add another number for more variety.
+
+**Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG to every style folder with Read/Write enabled and compression off. Its bits are added by themselves. It sounds like the tool that mines it, unless you pass `sound:`.
 
 **Add a block that holds items:** also pass `slots:` in its `Define` line. Opening, saving, mining and pipes then work like with a chest.
 
@@ -169,7 +178,7 @@ Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, s
 
 **Add something a machine makes:** add a line to `Process.All`.
 
-**Add a machine:** pass `isMachine: true` in its `Define` line, then add its lines to `Process.All`.
+**Add a machine:** pass `isMachine: true` in its `Define` line, then add its lines to `Process.All`. Add a `name_loop.wav` to `Sounds` for the noise it makes while it runs.
 
 **Add a fuel:** pass `burns:` with the seconds it lasts in its `Define` line.
 

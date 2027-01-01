@@ -229,8 +229,17 @@ namespace MinerBuilder
                 var side = new Vector3((float)random.NextDouble() - 0.5f, 0f, (float)random.NextDouble() - 0.5f);
                 worldView.World.Drops.Add(stack, broken.Block + new Vector3(0.5f, 0.3f, 0.5f) + side * 0.5f, side * 2f + Vector3.up * 2f);
             }
-            Inventory.Wear(SelectedSlot);
+            Sounds.PlayAt($"{Blocks.Get(broken.Id).Sound}_break", broken.Block + Vector3.one * 0.5f);
+            Wear();
             BlockBroken?.Invoke(broken);
+        }
+
+        /// <summary>Wears down the tool in hand.</summary>
+        void Wear(int times = 1)
+        {
+            bool wasTool = Held.Uses > 0;
+            Inventory.Wear(SelectedSlot, times);
+            if (wasTool && Inventory[SelectedSlot].IsEmpty) Sounds.Play("tool_break");
         }
 
         /// <summary>Throws a pile where the player is looking.</summary>
@@ -239,6 +248,7 @@ namespace MinerBuilder
             if (stack.IsEmpty) return;
             // Long enough to land before it can be picked up again.
             worldView.World.Drops.Add(stack, head.position + Vector3.down * 0.4f, head.forward * 5f + Vector3.up * 1.5f, wait: 1.2f);
+            Sounds.Play("throw");
             Swung?.Invoke();
         }
 
@@ -264,6 +274,7 @@ namespace MinerBuilder
             if (end >= 0)
             {
                 worldView.World.TogglePull(hit.Block, end);
+                Sounds.PlayAt("pipe_switch", hit.Block + Vector3.one * 0.5f);
                 return true;
             }
             BlockType block = Blocks.Get(hit.Id);
@@ -330,6 +341,7 @@ namespace MinerBuilder
             if (held.Count == 0 || Blocks.Get(held.Id).IsItem || worldView.World.GetBlock(spot) != Blocks.Air) return;
             if (VoxelPhysics.Overlaps(player.Body, spot, 1f)) return;
             if (!worldView.World.SetBlock(spot, held.Id, placingLooks[held.Id])) return;
+            Sounds.PlayAt($"{Blocks.Get(held.Id).Sound}_place", spot + Vector3.one * 0.5f);
             Inventory.TakeVoxels(SelectedSlot, CarvedBlock.Volume);
             Swung?.Invoke();
         }
@@ -389,8 +401,9 @@ namespace MinerBuilder
             counts.Clear();
             int blocks = worldView.World.RemoveVoxels(selection, counts);
             if (blocks == 0) return;
+            PlayCut();
             GiveBits();
-            Inventory.Wear(SelectedSlot, blocks);
+            Wear(blocks);
             Swung?.Invoke();
         }
 
@@ -401,6 +414,7 @@ namespace MinerBuilder
             ItemStack held = Inventory[SelectedSlot];
             int used = worldView.World.AddVoxels(selection, Held.Material, GetPlacingLook(held.Id), held.Voxels);
             if (used == 0) return;
+            Sounds.PlayAt($"{Blocks.Get(Held.Material).Sound}_place", (Vector3)selection[0] / CarvedBlock.Size, 0.6f);
             Inventory.TakeVoxels(SelectedSlot, used);
             Swung?.Invoke();
         }
@@ -417,9 +431,19 @@ namespace MinerBuilder
 
             counts.Clear();
             worldView.World.RemoveVoxels(selection, counts);
+            PlayCut();
             Inventory.TakeVoxels(SelectedSlot, worldView.World.AddVoxels(selection, id, look, held.Voxels));
             GiveBits();
             Swung?.Invoke();
+        }
+
+        /// <summary>The chisel's own sound, with every material it went through.</summary>
+        void PlayCut()
+        {
+            if (selection.Count == 0) return;
+            Vector3 spot = (Vector3)selection[0] / CarvedBlock.Size;
+            Sounds.PlayAt("chisel", spot);
+            foreach (ushort id in counts.Keys) Sounds.PlayAt($"{Blocks.Get(id).Sound}_hit", spot, 0.8f);
         }
 
         void GiveBits()

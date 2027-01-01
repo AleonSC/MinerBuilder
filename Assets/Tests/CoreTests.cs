@@ -1064,6 +1064,53 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
+        public void Drops_TellWhenTheyArePickedUp()
+        {
+            VoxelWorld world = FlatWorld();
+            int pickups = 0;
+            world.Drops.PickedUp += () => pickups++;
+            world.Drops.Add(new ItemStack(Blocks.Sand, 2), new Vector3(3.5f, 10f, 3.5f), Vector3.zero);
+            for (int i = 0; i < 20; i++) world.Drops.Tick(0.05f, BodyAt(20.5f, 10f, 0.5f), new Inventory(1));
+            Assert.AreEqual(0, pickups);
+            for (int i = 0; i < 20; i++) world.Drops.Tick(0.05f, BodyAt(4f, 10f, 3.5f), new Inventory(1));
+            Assert.AreEqual(1, pickups);
+        }
+
+        [Test]
+        public void Ground_IsWhatHoldsThePlayerUp()
+        {
+            VoxelWorld world = FlatWorld();
+            Assert.AreEqual(Blocks.Stone, VoxelPhysics.GroundBelow(world, BodyAt(3.5f, 10.001f, 3.5f)));
+            Assert.AreEqual(Blocks.Air, VoxelPhysics.GroundBelow(world, BodyAt(3.5f, 10.5f, 3.5f)), "in the air");
+
+            world.SetBlock(new Vector3Int(3, 10, 3), Blocks.Log);
+            Assert.AreEqual(Blocks.Log, VoxelPhysics.GroundBelow(world, BodyAt(3.5f, 11.001f, 3.5f)));
+            Assert.AreEqual(Blocks.Log, VoxelPhysics.GroundBelow(world, BodyAt(4.2f, 11.001f, 4.2f)), "only a corner is on it");
+
+            // A thin layer of sand on the floor.
+            var layer = new List<Vector3Int>();
+            for (int z = 0; z < 16; z++)
+            for (int x = 0; x < 16; x++) layer.Add(new Vector3Int(6 * 16 + x, 10 * 16, 6 * 16 + z));
+            world.AddVoxels(layer, Blocks.Sand, BlockLooks.Follow, layer.Count);
+            Assert.AreEqual(Blocks.Sand, VoxelPhysics.GroundBelow(world, BodyAt(6.5f, 10f + 1f / 16f + 0.001f, 6.5f)));
+        }
+
+        [Test]
+        public void Sounds_ThereIsAFileForEverything()
+        {
+            var names = new HashSet<string>(Resources.LoadAll<AudioClip>("Sounds").Select(clip => Sounds.NameOf(clip.name)));
+            for (ushort id = 1; id < Blocks.Count; id++)
+            {
+                BlockType block = Blocks.Get(id);
+                if (block.IsItem) continue;
+                foreach (string what in new[] { "step", "hit", "place", "break" }) Assert.Contains($"{block.Sound}_{what}", names.ToList(), block.Name);
+                if (block.IsMachine) Assert.Contains($"{block.Name.ToLowerInvariant()}_loop", names.ToList());
+            }
+            foreach (string name in new[] { "chisel", "pickup", "throw", "tool_break", "click", "slot", "craft", "chest_open", "chest_close",
+                "pipe_switch", "wind_loop", "cave_loop", "bird" }) Assert.Contains(name, names.ToList());
+        }
+
+        [Test]
         public void Models_ShowOnlyTheVisiblePixelsAndFaceOut()
         {
             var pixels = new Color32[256];

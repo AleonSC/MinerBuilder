@@ -165,6 +165,20 @@ namespace MinerBuilder
             return true;
         }
 
+        /// <summary>The kind of block a box stands on, or air.</summary>
+        public static ushort GroundBelow(VoxelWorld world, Bounds box)
+        {
+            const float above = 0.05f;
+            // The middle first. On an edge only a corner is held up.
+            for (int i = 0; i < 5; i++)
+            {
+                var side = i == 0 ? Vector3.zero : new Vector3(i < 3 ? box.extents.x : -box.extents.x, 0f, i % 2 == 0 ? box.extents.z : -box.extents.z);
+                Vector3 from = new Vector3(box.center.x, box.min.y + above, box.center.z) + side;
+                if (Raycast(world, from, Vector3.down, above * 2f, out VoxelHit hit)) return hit.Id;
+            }
+            return Blocks.Air;
+        }
+
         /// <summary>True if nothing solid is inside the box.</summary>
         public static bool IsFree(VoxelWorld world, Bounds box)
         {

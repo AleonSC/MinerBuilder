@@ -57,6 +57,7 @@ namespace MinerBuilder
         bool spreading;
         bool changed;
 
+        bool IsChest => chest != null && machine == null;
         Inventory Own => interactor.Inventory;
         Inventory Carried => interactor.Carried;
         Crafting Crafting => interactor.Crafting;
@@ -116,13 +117,13 @@ namespace MinerBuilder
             sorter = openedSorter;
             atTable = table;
             title.text = heading;
-            chestPage.SetActive(chest != null && machine == null);
+            chestPage.SetActive(IsChest);
             machinePage.SetActive(machine != null);
             filterPage.SetActive(sorter.HasValue);
             craftPage.SetActive(chest == null && !sorter.HasValue);
             for (int i = 0; i < chestSlots.Count; i++)
             {
-                bool used = chest != null && machine == null && i < chest.Size;
+                bool used = IsChest && i < chest.Size;
                 chestSlots[i].gameObject.SetActive(used);
                 if (used) chestSlots[i].Bind(chest, i);
             }
@@ -137,6 +138,7 @@ namespace MinerBuilder
             Listen(true);
             Refresh();
             MovePointer(Mouse.current);
+            Sounds.Play(IsChest ? "chest_open" : "click");
         }
 
         void Close()
@@ -150,6 +152,7 @@ namespace MinerBuilder
             hovered = pickedFrom = null;
             screen.SetActive(false);
             player.SetMenuOpen(false);
+            Sounds.Play(IsChest ? "chest_close" : "click");
         }
 
         void Listen(bool on)
@@ -179,8 +182,11 @@ namespace MinerBuilder
             if (slot.Inventory == book) LayOut(Recipe.All[slot.Index]);
             else if (slot == resultSlot)
             {
+                ItemStack makes = result[0];
                 if (shift) Crafting.CraftAll(Own);
                 else Crafting.Craft(Carried);
+                if (changed && !makes.IsEmpty) Sounds.Play("craft");
+                return;
             }
             else if (slot.Inventory == filterView)
             {
@@ -200,6 +206,7 @@ namespace MinerBuilder
                 PutOne(slot);
                 spreading = true;
             }
+            if (changed) Sounds.Play("slot");
         }
 
         void SendAcross(ItemSlot slot)
@@ -217,7 +224,10 @@ namespace MinerBuilder
             else slot.Inventory.MovePart(slot.Index, Carried, 0, int.MaxValue);
         }
 
-        void PutOne(ItemSlot slot) => Carried.MovePart(0, slot.Inventory, slot.Index, Blocks.Get(Carried[0].Id).Unit);
+        void PutOne(ItemSlot slot)
+        {
+            if (Carried.MovePart(0, slot.Inventory, slot.Index, Blocks.Get(Carried[0].Id).Unit) > 0) Sounds.Play("slot");
+        }
 
         static int HalfOf(ItemStack stack) => stack.Count < 2 ? stack.Voxels : (stack.Count + 1) / 2 * Blocks.Get(stack.Id).Unit;
 
@@ -228,6 +238,7 @@ namespace MinerBuilder
         {
             if (pickedFrom == null || pickedFrom == slot || data.button != PointerEventData.InputButton.Left) return;
             if (HoldsItems(slot) && slot.Inventory.Accepts(slot.Index, Carried[0].Id)) Carried.DropOnto(0, slot.Inventory, slot.Index);
+            if (changed) Sounds.Play("slot");
             pickedFrom = null;
         }
 
@@ -268,6 +279,7 @@ namespace MinerBuilder
         void ChangeFilter(ushort id)
         {
             worldView.World.ToggleFilter(sorter.Value, id);
+            Sounds.Play("slot");
             Refresh();
         }
 

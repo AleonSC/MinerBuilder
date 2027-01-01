@@ -70,7 +70,11 @@ namespace MinerBuilder
         void Swing(float seconds)
         {
             if (interactor.IsMining) swinging = true;
+            float before = swing;
             if (swinging) swing += seconds * SwingsPerSecond;
+            // The tool reaches the block halfway through.
+            if (before < 0.5f && swing >= 0.5f && interactor.MiningProgress > 0f && interactor.TryGetTarget(out VoxelHit hit))
+                Sounds.PlayAt($"{Blocks.Get(hit.Id).Sound}_hit", hit.Block + Vector3.one * 0.5f);
             if (swing >= 1f)
             {
                 swing = 0f;
