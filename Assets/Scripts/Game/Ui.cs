@@ -162,19 +162,24 @@ namespace MinerBuilder
             return slider;
         }
 
+        /// <summary>A slider from 0 to 1 with its name on the left.</summary>
+        public static void AddSetting(string label, Transform parent, Vector2 position, float value, Action<float> onChange)
+        {
+            AddShadowText(label + " Label", parent, Center, position + new Vector2(-145f, 0f), new Vector2(150f, 40f), 24, TextAnchor.MiddleLeft).text = label;
+            AddSlider(label, parent, position + new Vector2(75f, 0f), new Vector2(290f, 22f), onChange).SetValueWithoutNotify(value);
+        }
+
         /// <summary>The volume of the whole game, which is remembered. Clicks along so the change can be heard.</summary>
         public static void AddVolume(Transform parent, Vector2 position)
         {
-            AddShadowText("Volume Label", parent, Center, position + new Vector2(-160f, 0f), new Vector2(120f, 40f), 24, TextAnchor.MiddleLeft).text = "Volume";
             float nextClick = 0f;
-            UnityEngine.UI.Slider slider = AddSlider("Volume", parent, position + new Vector2(60f, 0f), new Vector2(320f, 22f), value =>
+            AddSetting("Volume", parent, position, Sounds.Volume, value =>
             {
                 Sounds.Volume = value;
                 if (Time.unscaledTime < nextClick) return;
                 nextClick = Time.unscaledTime + 0.12f;
                 Sounds.Play("click");
             });
-            slider.SetValueWithoutNotify(Sounds.Volume);
         }
 
         public static void Stretch(RectTransform rect, float margin)

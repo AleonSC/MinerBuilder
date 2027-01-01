@@ -169,6 +169,10 @@ Steps, mining and placing sound like the material: stone, wood, soil, sand, leav
 
 The volume slider is in the main menu and the pause menu.
 
+## Fog
+
+The **Fog distance** slider in the pause menu brings the fog closer, down to 32 blocks. All the way to the right is the furthest, 136 blocks, just before the loaded land ends.
+
 ## Worlds
 
 Click Play in the main menu to open, make or delete a world. To switch worlds while playing, press Esc and choose **Save and quit to main menu**.
