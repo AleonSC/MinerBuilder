@@ -187,6 +187,25 @@ namespace MinerBuilder
             return true;
         }
 
+        /// <summary>How much of a box's height is under water, measured through its middle.</summary>
+        public static float WaterDepth(VoxelWorld world, Bounds box)
+        {
+            Vector3Int cell = Vector3Int.FloorToInt(box.center);
+            for (cell.y = Mathf.FloorToInt(box.max.y); cell.y >= Mathf.FloorToInt(box.min.y); cell.y--)
+                if (world.IsWater(cell)) return Mathf.Clamp(WaterTop(world, cell) - box.min.y, 0f, box.size.y);
+            return 0f;
+        }
+
+        public static bool IsUnderwater(VoxelWorld world, Vector3 point)
+        {
+            Vector3Int cell = Vector3Int.FloorToInt(point);
+            return world.IsWater(cell) && point.y < WaterTop(world, cell);
+        }
+
+        /// <summary>Y of the top of the water in a block that has some. Only the surface is lower than a full block.</summary>
+        static float WaterTop(VoxelWorld world, Vector3Int cell) =>
+            cell.y + (world.IsWater(cell + Vector3Int.up) ? 1f : ChunkMesher.WaterHeight);
+
         /// <summary>The voxels of one block that lie between two points.</summary>
         static void VoxelRange(Vector3 min, Vector3 max, Vector3Int block, out Vector3Int first, out Vector3Int last)
         {

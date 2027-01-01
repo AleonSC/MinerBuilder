@@ -327,7 +327,7 @@ namespace MinerBuilder
         {
             ItemStack held = Inventory[SelectedSlot];
             Vector3Int spot = hit.Block + hit.Normal;
-            if (held.Count == 0 || Blocks.Get(held.Id).IsItem || worldView.World.GetBlock(spot) != Blocks.Air) return;
+            if (held.Count == 0 || Blocks.Get(held.Id).IsItem || !Blocks.Get(worldView.World.GetBlock(spot)).IsOpen) return;
             if (VoxelPhysics.Overlaps(player.Body, spot, 1f)) return;
             if (!worldView.World.SetBlock(spot, held.Id, placingLooks[held.Id])) return;
             Inventory.TakeVoxels(SelectedSlot, CarvedBlock.Volume);

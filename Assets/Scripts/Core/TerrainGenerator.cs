@@ -6,9 +6,11 @@ namespace MinerBuilder
     public abstract class TerrainGenerator
     {
         /// <summary>The terrain new worlds get. Worlds remember theirs, because only changed chunks are saved.</summary>
-        public const byte Latest = 2;
+        public const byte Latest = 3;
         /// <summary>The terrain of worlds from before they remembered it.</summary>
         public const byte Classic = 1;
+        /// <summary>Regions without lakes and rivers.</summary>
+        public const byte Dry = 2;
 
         readonly int seed;
 
@@ -18,7 +20,7 @@ namespace MinerBuilder
         }
 
         public static TerrainGenerator Create(byte terrain, int seed) =>
-            terrain == Classic ? (TerrainGenerator)new ClassicTerrain(seed) : new Landscape(seed);
+            terrain == Classic ? (TerrainGenerator)new ClassicTerrain(seed) : new Landscape(seed, hasWater: terrain != Dry);
 
         public abstract void Generate(Chunk chunk, Vector2Int coord);
 

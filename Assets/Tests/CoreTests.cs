@@ -33,7 +33,7 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
-        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(TerrainGenerator.Classic, TerrainGenerator.Latest)] byte terrain)
+        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(TerrainGenerator.Classic, TerrainGenerator.Dry, TerrainGenerator.Latest)] byte terrain)
         {
             var a = new VoxelWorld(TerrainGenerator.Create(terrain, 5).Generate);
             var b = new VoxelWorld(TerrainGenerator.Create(terrain, 5).Generate);
@@ -78,6 +78,133 @@ namespace MinerBuilder.Tests
                     found.Add(terrain.RegionAt(x, z));
                 Assert.AreEqual(5, found.Count, $"seed {seed}");
             }
+        }
+
+        [Test]
+        public void Landscape_WaterNeverStandsNextToAir()
+        {
+            var terrain = new Landscape(4);
+            var world = new VoxelWorld(terrain.Generate);
+            var wet = new HashSet<Region>();
+            for (int z = -320; z < 320; z += 2)
+            for (int x = -320; x < 320; x++)
+            for (int y = 10; y < 40; y++)
+            {
+                var spot = new Vector3Int(x, y, z);
+                if (!world.IsWater(spot)) continue;
+                wet.Add(terrain.RegionAt(x, z));
+                foreach (Vector3Int side in ChunkMesher.Directions)
+                    if (side != Vector3Int.up) Assert.AreNotEqual(Blocks.Air, world.GetBlock(spot + side), $"{spot} {side}");
+            }
+            Assert.AreEqual(5, wet.Count, "every region has water");
+        }
+
+        /// <summary>Stone with a pool of water three deep, its top layer at y = 9.</summary>
+        static VoxelWorld PoolWorld()
+        {
+            VoxelWorld world = FlatWorld();
+            for (int y = 7; y < 10; y++)
+            for (int z = 2; z < 8; z++)
+            for (int x = 2; x < 8; x++)
+                world.SetBlock(new Vector3Int(x, y, z), Blocks.Water);
+            return world;
+        }
+
+        [Test]
+        public void Water_RunsIntoWhatIsDugNextToIt()
+        {
+            VoxelWorld world = PoolWorld();
+            world.SetBlock(new Vector3Int(8, 6, 4), Blocks.Air);
+            Assert.AreEqual(Blocks.Air, world.GetBlock(new Vector3Int(8, 6, 4)), "below the edge, so nothing touches it");
+            world.SetBlock(new Vector3Int(8, 7, 4), Blocks.Air);
+            Assert.IsTrue(world.IsWater(new Vector3Int(8, 7, 4)));
+            Assert.IsTrue(world.IsWater(new Vector3Int(8, 6, 4)), "it also runs down");
+            world.SetBlock(new Vector3Int(4, 10, 4), Blocks.Stone);
+            world.SetBlock(new Vector3Int(4, 10, 4), Blocks.Air);
+            Assert.AreEqual(Blocks.Air, world.GetBlock(new Vector3Int(4, 10, 4)), "water doesn't climb");
+
+            var wall = new Vector3Int(8, 8, 5);
+            world.RemoveCube(wall * CarvedBlock.Size, CarvedBlock.Size);
+            Assert.IsTrue(world.IsWater(wall), "chiselling a block away counts too");
+        }
+
+        [Test]
+        public void Water_CanBeBuiltInAndLookedThrough()
+        {
+            VoxelWorld world = PoolWorld();
+            var spot = new Vector3Int(4, 7, 4);
+            Assert.AreEqual(5, world.AddCube(spot * CarvedBlock.Size, 2, Blocks.Brick, BlockLooks.Follow, 5));
+            Assert.AreEqual(Blocks.Carved, world.GetBlock(spot));
+            Assert.AreEqual(5, Total(world, spot, Blocks.Brick));
+            Assert.AreEqual(0, Total(world, spot, Blocks.Water), "water never turns into bits");
+
+            Assert.IsTrue(VoxelPhysics.Raycast(world, new Vector3(3.5f, 14f, 3.5f), Vector3.down, 20f, out VoxelHit hit));
+            Assert.AreEqual(new Vector3Int(3, 6, 3), hit.Block, "the bottom of the pool");
+        }
+
+        [Test]
+        public void Water_DepthAndFloating()
+        {
+            VoxelWorld world = PoolWorld();
+            float surface = 9f + ChunkMesher.WaterHeight;
+            Assert.AreEqual(1.8f, VoxelPhysics.WaterDepth(world, BodyAt(4.5f, 7f, 4.5f)), 0.001f);
+            Assert.AreEqual(0.875f, VoxelPhysics.WaterDepth(world, BodyAt(4.5f, 9f, 4.5f)), 0.001f);
+            Assert.AreEqual(0f, VoxelPhysics.WaterDepth(world, BodyAt(4.5f, 10f, 4.5f)));
+            Assert.AreEqual(0f, VoxelPhysics.WaterDepth(world, BodyAt(12.5f, 10f, 4.5f)));
+            Assert.IsTrue(VoxelPhysics.IsUnderwater(world, new Vector3(4.5f, surface - 0.01f, 4.5f)));
+            Assert.IsFalse(VoxelPhysics.IsUnderwater(world, new Vector3(4.5f, surface + 0.01f, 4.5f)));
+
+            world.Drops.Add(new ItemStack(Blocks.Sand, 1), new Vector3(4.5f, 7.2f, 4.5f), Vector3.zero);
+            var far = new Bounds(new Vector3(20f, 12f, 4f), Vector3.one);
+            for (int i = 0; i < 400; i++) world.Drops.Tick(0.02f, far, new Inventory(1));
+            Assert.AreEqual(surface, world.Drops.All[0].Position.y + ItemDrops.Size / 2f, 0.05f, "drops come up and float");
+        }
+
+        /// <summary>Moves a body the way the player does, always holding forward (+x). Returns where it ends up.</summary>
+        static Bounds Swim(VoxelWorld world, Bounds body, bool up, float forward, float seconds)
+        {
+            const float gravity = 28f, dt = 0.02f;
+            float speed = 0f;
+            bool grounded = false, pushing = false;
+            for (float time = 0f; time < seconds; time += dt)
+            {
+                float depth = VoxelPhysics.WaterDepth(world, body);
+                bool jumping = up && Swimming.CanJump(depth, grounded, pushing);
+                if (jumping) speed = 8.5f;
+                if (!Swimming.IsSwimming(depth)) speed -= gravity * dt;
+                else if (!jumping) speed = Swimming.Rise(speed, depth, up, false, gravity, dt);
+                Vector3 wanted = new Vector3(forward, speed, 0f) * dt, motion = wanted;
+                body = VoxelPhysics.MoveWithSteps(world, body, ref motion, grounded ? 0.55f : 0f);
+                pushing = motion.x != wanted.x;
+                grounded = motion.y != wanted.y && wanted.y < 0f;
+                if (motion.y != wanted.y) speed = 0f;
+            }
+            return body;
+        }
+
+        [Test]
+        public void Swimming_FloatsSinksAndClimbsOut([Values(0, 1)] int bank)
+        {
+            VoxelWorld world = PoolWorld();
+            for (int z = 2; z < 8 && bank > 0; z++) world.SetBlock(new Vector3Int(8, 10, z), Blocks.Stone);
+            Bounds start = BodyAt(4.5f, 7.1f, 4.5f);
+            Assert.AreEqual(7f, Swim(world, start, false, 0f, 3f).min.y, 0.01f, "sinks to the bottom");
+            float floating = Swim(world, start, true, 0f, 5f).min.y;
+            Assert.AreEqual(9f + ChunkMesher.WaterHeight - 0.9f, floating, 0.1f, "floats with the head out");
+            Bounds ashore = Swim(world, start, true, 3f, 6f);
+            Assert.Greater(ashore.min.x, 8f, "gets over the edge");
+            Assert.GreaterOrEqual(ashore.min.y, 10f);
+        }
+
+        [Test]
+        public void Mesher_DrawsWaterOnlyWhereItIsOpen()
+        {
+            VoxelWorld world = PoolWorld();
+            MeshData land = new MeshData(), water = new MeshData();
+            ChunkMesher.Build(world, new BlockLooks(), Vector2Int.zero, land, water);
+            Assert.AreEqual(6 * 6 * 4, water.Vertices.Count, "just the surface");
+            Assert.IsTrue(water.Vertices.All(vertex => vertex.y == 9f + ChunkMesher.WaterHeight));
+            Assert.AreEqual((16 * 16 + 4 * 6 * 3) * 4, land.Vertices.Count(vertex => vertex.y > 0f), "the pool's walls and bottom show");
         }
 
         [Test]

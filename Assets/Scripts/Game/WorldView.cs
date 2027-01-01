@@ -14,15 +14,22 @@ namespace MinerBuilder
         [SerializeField, Range(1, 8)] int chunksPerFrame = 2;
         [SerializeField, Range(1, 32)] int restylesPerFrame = 3;
         [SerializeField] Material blockMaterial;
+        [SerializeField, Tooltip("See-through, seen from both sides.")] Material waterMaterial;
         [SerializeField] Transform viewer;
 
-        readonly Dictionary<Vector2Int, MeshFilter> views = new Dictionary<Vector2Int, MeshFilter>();
+        /// <summary>What shows one chunk. Most have no water, and then that part stays null.</summary>
+        sealed class ChunkView
+        {
+            public MeshFilter Land, Water;
+        }
+
+        readonly Dictionary<Vector2Int, ChunkView> views = new Dictionary<Vector2Int, ChunkView>();
         readonly HashSet<Vector2Int> dirty = new HashSet<Vector2Int>();
         readonly Queue<Vector2Int> restyle = new Queue<Vector2Int>();
         readonly List<Vector2Int> loadOrder = new List<Vector2Int>();
         readonly List<Vector2Int> toUnload = new List<Vector2Int>();
-        readonly MeshData meshData = new MeshData();
-        Material material;
+        readonly MeshData meshData = new MeshData(), waterData = new MeshData();
+        Material material, water;
 
         public VoxelWorld World { get; private set; }
         public WorldFolder Folder { get; private set; }
@@ -46,6 +53,7 @@ namespace MinerBuilder
             Looks.CurrentChanged += OnCurrentLookChanged;
             OpenWorld();
             material = new Material(blockMaterial) { mainTexture = Atlas.Texture };
+            water = new Material(waterMaterial) { mainTexture = Atlas.Texture };
 
             for (int z = -viewRadius; z <= viewRadius; z++)
             for (int x = -viewRadius; x <= viewRadius; x++)
@@ -112,9 +120,9 @@ namespace MinerBuilder
 
         void OnDestroy()
         {
-            foreach (MeshFilter view in views.Values)
-                if (view != null) Destroy(view.sharedMesh);
+            foreach (ChunkView view in views.Values) DestroyMeshes(view);
             Destroy(material);
+            Destroy(water);
             Destroy(Atlas.Texture);
         }
 
@@ -122,13 +130,13 @@ namespace MinerBuilder
         {
             // Edits rebuild right away so mining never shows a stale block.
             foreach (Vector2Int coord in dirty)
-                if (views.TryGetValue(coord, out MeshFilter view)) Rebuild(coord, view);
+                if (views.TryGetValue(coord, out ChunkView view)) Rebuild(coord, view);
             dirty.Clear();
 
             for (int i = 0; i < restylesPerFrame && restyle.Count > 0; i++)
             {
                 Vector2Int coord = restyle.Dequeue();
-                if (views.TryGetValue(coord, out MeshFilter view)) Rebuild(coord, view);
+                if (views.TryGetValue(coord, out ChunkView view)) Rebuild(coord, view);
             }
 
             Vector2Int center = ViewerChunk();
@@ -164,30 +172,49 @@ namespace MinerBuilder
 
             foreach (Vector2Int coord in toUnload)
             {
-                MeshFilter view = views[coord];
+                ChunkView view = views[coord];
                 views.Remove(coord);
-                Destroy(view.sharedMesh);
-                Destroy(view.gameObject);
+                DestroyMeshes(view);
+                Destroy(view.Land.gameObject);
             }
         }
 
-        MeshFilter CreateView(Vector2Int coord)
+        ChunkView CreateView(Vector2Int coord)
         {
-            var chunkObject = new GameObject($"Chunk {coord.x},{coord.y}");
-            chunkObject.transform.SetParent(transform, false);
-            chunkObject.transform.localPosition = new Vector3(coord.x * Chunk.Size, 0f, coord.y * Chunk.Size);
-            chunkObject.AddComponent<MeshRenderer>().sharedMaterial = material;
-
-            var view = chunkObject.AddComponent<MeshFilter>();
-            view.sharedMesh = new Mesh { name = chunkObject.name, indexFormat = IndexFormat.UInt32 };
+            var view = new ChunkView { Land = CreatePart($"Chunk {coord.x},{coord.y}", transform, material) };
+            view.Land.transform.localPosition = new Vector3(coord.x * Chunk.Size, 0f, coord.y * Chunk.Size);
             Rebuild(coord, view);
             return view;
         }
 
-        void Rebuild(Vector2Int coord, MeshFilter view)
+        static MeshFilter CreatePart(string label, Transform parent, Material look)
         {
-            ChunkMesher.Build(World, Looks, coord, meshData);
-            meshData.CopyTo(view.sharedMesh);
+            var part = new GameObject(label);
+            part.transform.SetParent(parent, false);
+            part.AddComponent<MeshRenderer>().sharedMaterial = look;
+            var filter = part.AddComponent<MeshFilter>();
+            filter.sharedMesh = new Mesh { name = label, indexFormat = IndexFormat.UInt32 };
+            return filter;
+        }
+
+        // Also runs while the scene closes, when the parts may be gone already.
+        static void DestroyMeshes(ChunkView view)
+        {
+            if (view.Land != null) Destroy(view.Land.sharedMesh);
+            if (view.Water != null) Destroy(view.Water.sharedMesh);
+        }
+
+        void Rebuild(Vector2Int coord, ChunkView view)
+        {
+            ChunkMesher.Build(World, Looks, coord, meshData, waterData);
+            meshData.CopyTo(view.Land.sharedMesh);
+            if (view.Water == null)
+            {
+                if (waterData.Vertices.Count == 0) return;
+                view.Water = CreatePart("Water", view.Land.transform, water);
+                view.Water.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            }
+            waterData.CopyTo(view.Water.sharedMesh);
         }
 
         void OnCurrentLookChanged()

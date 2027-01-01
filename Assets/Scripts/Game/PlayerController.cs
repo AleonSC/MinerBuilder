@@ -3,7 +3,7 @@ using UnityEngine.InputSystem;
 
 namespace MinerBuilder
 {
-    /// <summary>First-person walking, jumping and looking. The transform sits at the player's feet.</summary>
+    /// <summary>First-person walking, jumping, swimming and looking. The transform sits at the player's feet.</summary>
     [DefaultExecutionOrder(-50)]
     public sealed class PlayerController : MonoBehaviour
     {
@@ -22,7 +22,8 @@ namespace MinerBuilder
         Vector3 headRest;
         float headDrop;
         int controlFrame;
-        bool grounded;
+        bool grounded, pushing;
+        UnderwaterView underwater;
 
         /// <summary>False while the mouse is free, for example after pressing Escape.</summary>
         public bool HasControl { get; private set; }
@@ -39,6 +40,7 @@ namespace MinerBuilder
         void Start()
         {
             headRest = head.localPosition;
+            underwater = new UnderwaterView(head.GetComponent<Camera>());
             WorldState state = worldView.State;
             if (state.HasPlayer)
             {
@@ -98,6 +100,7 @@ namespace MinerBuilder
             if (Paused) return;
             if (active) Look(mouse.delta.ReadValue());
             Walk(active ? keyboard : null);
+            underwater.Show(VoxelPhysics.IsUnderwater(worldView.World, head.position));
         }
 
         void SetControl(bool value)
@@ -121,17 +124,24 @@ namespace MinerBuilder
             // A long hitch must not turn into one huge step.
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
             Vector3 velocity = Vector3.zero;
+            float depth = VoxelPhysics.WaterDepth(worldView.World, Body);
+            bool swimming = Swimming.IsSwimming(depth);
+            bool up = keyboard != null && keyboard.spaceKey.isPressed;
 
             if (keyboard != null)
             {
                 float side = Axis(keyboard.dKey.isPressed, keyboard.aKey.isPressed);
                 float forward = Axis(keyboard.wKey.isPressed, keyboard.sKey.isPressed);
                 float speed = keyboard.leftShiftKey.isPressed ? sprintSpeed : walkSpeed;
+                if (swimming) speed *= Swimming.Slowdown;
                 velocity = transform.rotation * Vector3.ClampMagnitude(new Vector3(side, 0f, forward), 1f) * speed;
-                if (grounded && keyboard.spaceKey.isPressed) fallSpeed = jumpSpeed;
             }
 
-            fallSpeed -= gravity * dt;
+            bool jumping = up && Swimming.CanJump(depth, grounded, pushing);
+            if (jumping) fallSpeed = jumpSpeed;
+            if (!swimming) fallSpeed -= gravity * dt;
+            else if (!jumping)
+                fallSpeed = Swimming.Rise(fallSpeed, depth, up, keyboard != null && keyboard.leftCtrlKey.isPressed, gravity, dt);
             velocity.y = fallSpeed;
 
             Vector3 wanted = velocity * dt;
@@ -139,6 +149,7 @@ namespace MinerBuilder
             Bounds moved = VoxelPhysics.MoveWithSteps(worldView.World, Body, ref motion, grounded ? stepHeight : 0f);
             transform.position = moved.center - Vector3.up * (Size.y / 2f);
 
+            pushing = motion.x != wanted.x || motion.z != wanted.z;
             bool blocked = motion.y != wanted.y;
             grounded = blocked && wanted.y < 0f;
             if (blocked) fallSpeed = 0f;

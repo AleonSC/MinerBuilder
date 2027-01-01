@@ -7,6 +7,7 @@ Open the folder in Unity Hub and press Play. The game starts in the main menu, w
 | Input | Action |
 |---|---|
 | WASD, Shift, Space | Move, sprint, jump |
+| Space, Left Ctrl in water | Swim up, dive |
 | Hold left mouse | Mine |
 | Right mouse | Place, open a crafting table, chest, machine or sorting pipe, or switch a pipe's end |
 | 1-9 or scroll | Pick a hotbar slot |
@@ -29,15 +30,21 @@ A new world is made of large regions, each about 380 blocks across. You start in
 
 | Region | Land | On it |
 |---|---|---|
-| Meadow | Overhanging cliffs and stone arches over low hills | Daisies, lavender, wide oaks |
-| Blossom valley | Tall rock pillars with trees on top | Pink trees, fallen petals |
-| Autumn forest | A plateau split by deep gorges, with natural bridges across | Golden grass, orange and red trees |
-| Peaks | Sharp mountains up to the top of the world | Snow, pines |
-| Canyon | Layered walls in two steps, arches | Red, orange and pale rock, sand. No trees |
+| Meadow | Overhanging cliffs and stone arches over low hills, lakes | Daisies, lavender, wide oaks |
+| Blossom valley | Tall rock pillars with trees on top, a winding river | Pink trees, fallen petals |
+| Autumn forest | A plateau split by deep gorges, with rivers in them and natural bridges across | Golden grass, orange and red trees |
+| Peaks | Sharp mountains up to the top of the world, lakes between them | Snow, pines |
+| Canyon | Layered walls in two steps, arches, a river with green banks | Red, orange and pale rock, sand. No trees |
 
 The world is 128 blocks high.
 
-Worlds from before regions keep their old terrain. Make a new world to see them.
+Worlds from before regions or water keep their old terrain. Make a new world to see them.
+
+## Water
+
+- Hold Space to float. Hold it against the shore to climb out.
+- Dig next to water and it runs in and down, but never sideways into places that were already open.
+- Blocks and bits can be placed in water. Drops float.
 
 ## Inventory and crafting
 
@@ -175,7 +182,7 @@ Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, s
 - `Assets/Resources/Blocks`: one folder per built-in style, each with one 16x16 PNG per block texture.
 - `Assets/Resources/Items`: one 16x16 PNG per item that isn't a block.
 
-**Change the land:** each region in `Landscape.cs` has its low ground in `BaseHeight`, its cliffs in `AddCliffs`, `Inside` and `IsRock`, its surface in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `TerrainGenerator.Latest` instead. `ClassicTerrain.cs` is kept for old worlds that way.
+**Change the land:** each region in `Landscape.cs` has its low ground in `BaseHeight`, its water in `AddWater`, its cliffs in `AddCliffs`, `Inside` and `IsRock`, its surface in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `TerrainGenerator.Latest` instead. `ClassicTerrain.cs` and the `hasWater` switch are kept for old worlds that way.
 
 **Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG to every style folder with Read/Write enabled and compression off. Its bits are added by themselves.
 

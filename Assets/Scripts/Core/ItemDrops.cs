@@ -28,6 +28,7 @@ namespace MinerBuilder
         /// <summary>Drops farther away than this wait, so they don't load chunks.</summary>
         public const float ActiveDistance = 40f;
         const float Gravity = 20f;
+        const float FloatSpeed = 4f;
         const float ReachDistance = 1.3f;
         const float FlySpeed = 9f;
         const float JoinDistance = 0.8f;
@@ -105,7 +106,13 @@ namespace MinerBuilder
                 return;
             }
 
-            drop.Velocity.y -= Gravity * seconds;
+            float wet = VoxelPhysics.WaterDepth(world, box) / Size;
+            if (wet > 0f)
+            {
+                // It comes up and then lies half in the water.
+                drop.Velocity = Vector3.MoveTowards(drop.Velocity, Vector3.up * ((wet - 0.5f) * FloatSpeed), Gravity * seconds);
+            }
+            else drop.Velocity.y -= Gravity * seconds;
             Vector3 wanted = drop.Velocity * seconds, motion = wanted;
             Bounds moved = VoxelPhysics.Move(world, box, ref motion);
             drop.Position = moved.center - Vector3.up * (Size / 2f);

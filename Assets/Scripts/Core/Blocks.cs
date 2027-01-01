@@ -36,6 +36,8 @@ namespace MinerBuilder
         public bool IsSorter;
         /// <summary>True for blocks that open the big crafting grid.</summary>
         public bool IsTable;
+        /// <summary>True for water, which things move through and which can be built in.</summary>
+        public bool IsLiquid;
 
         /// <summary>The kind of tool that mines it faster.</summary>
         public ToolKind MinedWith;
@@ -56,7 +58,9 @@ namespace MinerBuilder
         public bool IsPicture => IsItem && !IsBits;
         /// <summary>Voxels in one of these. Bits are counted one by one.</summary>
         public int Unit => IsBits ? 1 : CarvedBlock.Volume;
-        public bool CanChisel => !IsItem && Slots == 0 && !IsPipe && !IsTable;
+        /// <summary>True for air and water: a place where something can be put.</summary>
+        public bool IsOpen => Id == Blocks.Air || IsLiquid;
+        public bool CanChisel => !IsItem && !IsLiquid && Slots == 0 && !IsPipe && !IsTable;
         /// <summary>Most of these in one pile. Tools never share a slot, because each is worn differently.</summary>
         public int MaxStack => IsBits ? Inventory.MaxBits : Tool == ToolKind.None ? Inventory.MaxStack : 1;
 
@@ -104,6 +108,7 @@ namespace MinerBuilder
         public const ushort BlossomLeaves = 36, OrangeLeaves = 37, RedLeaves = 38, PineLeaves = 39;
         public const ushort Snow = 40;
         public const ushort RedRock = 41, OrangeRock = 42, PaleRock = 43;
+        public const ushort Water = 44;
         /// <summary>Marks a place that holds a <see cref="CarvedBlock"/>. Never an item.</summary>
         public const ushort Carved = ushort.MaxValue;
 
@@ -159,6 +164,8 @@ namespace MinerBuilder
             Define(OrangeRock, "Orange Rock", 4f, "orange_rock", minedWith: ToolKind.Pickaxe, minTier: 1);
             Define(PaleRock, "Pale Rock", 4f, "pale_rock", minedWith: ToolKind.Pickaxe, minTier: 1);
 
+            Define(Water, "Water", -1f, "water", isLiquid: true);
+
             // These go last, so their ids are free to move when something is added above.
             int count = types.Count;
             for (ushort id = 1; id < count; id++)
@@ -177,7 +184,7 @@ namespace MinerBuilder
 
         static void Define(ushort id, string name, float hardness, string side, string top = null, string bottom = null,
             ushort drop = Air, int slots = 0, bool isPipe = false, bool isMachine = false, float burns = 0f, bool isSorter = false,
-            bool isTable = false, ToolKind minedWith = ToolKind.None, int minTier = 0)
+            bool isTable = false, bool isLiquid = false, ToolKind minedWith = ToolKind.None, int minTier = 0)
         {
             Add(new BlockType
             {
@@ -190,6 +197,8 @@ namespace MinerBuilder
                 IsMachine = isMachine,
                 IsSorter = isSorter,
                 IsTable = isTable,
+                IsLiquid = isLiquid,
+                Solid = !isLiquid,
                 Burns = burns,
                 MinedWith = minedWith,
                 MinTier = minTier,

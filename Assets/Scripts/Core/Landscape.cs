@@ -27,6 +27,8 @@ namespace MinerBuilder
         const int ArchCell = 112;
         const int ArchReach = 32;
         const int CanyonFloor = 22;
+        // How far from the water the ground is shaped into a shore.
+        const float Shore = 12f;
         // How high each step of the canyon's walls is and how wide the ledge between them.
         const int CanyonStep = 27;
         const float CanyonLedge = 14f;
@@ -56,6 +58,10 @@ namespace MinerBuilder
             public float Bridge;
             /// <summary>Y of the highest solid block.</summary>
             public int Ground;
+            /// <summary>Y of the highest water, or 0 away from lakes and rivers.</summary>
+            public int Water;
+            /// <summary>Roughly how many blocks this is away from the shore. Negative on land.</summary>
+            public float Offshore;
         }
 
         /// <summary>A stone arch: half an ellipse standing on the ground.</summary>
@@ -74,6 +80,7 @@ namespace MinerBuilder
         }
 
         readonly Region[] order = { Region.Meadow, Region.Blossom, Region.Autumn, Region.Peaks, Region.Canyon };
+        readonly bool hasWater;
         readonly Column[] map = new Column[MapSize * MapSize];
         readonly List<Tree> trees = new List<Tree>();
         readonly List<Arch> arches = new List<Arch>();
@@ -82,8 +89,9 @@ namespace MinerBuilder
         readonly float[] distances = new float[9];
         readonly float[] weights = new float[RegionCount];
 
-        public Landscape(int seed) : base(seed)
+        public Landscape(int seed, bool hasWater = true) : base(seed)
         {
+            this.hasWater = hasWater;
             // The meadow stays first, so that is where the player starts.
             for (int i = RegionCount - 1; i > 1; i--)
             {
@@ -168,9 +176,11 @@ namespace MinerBuilder
                 if (weights[i] > weights[main]) main = i;
             }
             column.Base = Mathf.Clamp(Mathf.FloorToInt(height / total), 8, Chunk.Height - 8);
-            column.Top = column.Base;
-            // Cliffs belong to one region and shrink to nothing at its border.
+            // Cliffs and water belong to one region and shrink to nothing at its border.
             float rise = Smooth(0.5f, 0.9f, weights[main] / total);
+            column.Offshore = -Shore;
+            if (hasWater && rise > 0f) AddWater(ref column, (Region)main, x, z, rise);
+            column.Top = column.Base;
             if (rise > 0f) AddCliffs(ref column, (Region)main, x, z, rise);
 
             column.Ground = column.Top;
@@ -211,6 +221,51 @@ namespace MinerBuilder
                 default:
                     return 30f + Hills(x, z, 100f, 45) * 13f;
             }
+        }
+
+        /// <summary>Digs the region's lakes or rivers. All water in a region is level, so the shore around it must be higher.</summary>
+        void AddWater(ref Column column, Region region, int x, int z, float share)
+        {
+            int level;
+            float offshore;
+            switch (region)
+            {
+                case Region.Blossom:
+                    // A river along the bottom of the valley.
+                    level = 28;
+                    offshore = (0.085f - Mathf.Abs(Hills(x, z, 130f, 30) * 2f - 1f)) * 65f;
+                    break;
+                case Region.Autumn:
+                    // Rivers in the gorges, up to where their floor climbs.
+                    level = 27;
+                    offshore = -Inside(region, x, z) - 3f - Smooth(0.5f, 0.75f, Noise(x / 70f, z / 70f, 35)) * 60f;
+                    break;
+                case Region.Peaks:
+                    // Lakes in the hollows between the ridges.
+                    level = 38;
+                    offshore = (Mathf.Abs(Hills(x, z, 150f, 37) * 2f - 1f) - 0.36f) * 75f;
+                    break;
+                case Region.Canyon:
+                    level = 20;
+                    offshore = (0.09f - Mathf.Abs(Hills(x, z, 130f, 89) * 2f - 1f)) * 65f;
+                    break;
+                default:
+                    level = 34;
+                    offshore = (0.42f - Hills(x, z, 100f, 45)) * 100f;
+                    // The player starts on dry land.
+                    offshore -= Mathf.Max(0f, 40f - Mathf.Sqrt((float)x * x + (float)z * z));
+                    break;
+            }
+            offshore -= (1f - share) * 60f;
+            if (offshore <= -Shore) return;
+
+            column.Offshore = offshore;
+            if (offshore > 0f)
+            {
+                column.Water = level;
+                column.Base = Mathf.Max(level - 1 - Mathf.FloorToInt(Mathf.Min(offshore * 0.6f, 9f)), 4);
+            }
+            else column.Base = Mathf.Clamp(column.Base, level, level + Mathf.FloorToInt(-offshore));
         }
 
         /// <summary>Puts the region's high ground on top of a column. <paramref name="share"/> makes it lower.</summary>
@@ -355,6 +410,12 @@ namespace MinerBuilder
                     break;
             }
 
+            ushort archTop = top;
+            bool wet = column.Ground < column.Water;
+            if (wet || column.Region == Region.Meadow && column.Offshore > -2.5f && column.Ground == column.Base) top = below = Blocks.Sand;
+            // The only green in the canyon is along its river.
+            else if (column.Region == Region.Canyon && column.Offshore > -6f) top = Blocks.Grass;
+
             int highest = column.Ground;
             for (int y = 0; y < solid.Length; y++) solid[y] = y <= column.Ground && IsSolid(column, wx, y, wz);
             foreach (Arch arch in arches)
@@ -369,6 +430,9 @@ namespace MinerBuilder
             }
 
             int bend = column.Region == Region.Canyon ? (int)(Noise(wx / 40f, wz / 40f, 51) * 3f) : 0;
+            for (int y = column.Base + 1; y <= column.Water; y++)
+                if (!solid[y]) chunk[x, y, z] = Blocks.Water;
+
             int depth = 0;
             for (int y = highest; y > 0; y--)
             {
@@ -380,7 +444,7 @@ namespace MinerBuilder
                 bool rock = column.Region == Region.Canyon && y > column.Base;
                 // Arches are bare rock with a thin cover.
                 int cover = y > column.Ground ? Mathf.Min(soil, 1) : soil;
-                if (depth < cover && !rock) chunk[x, y, z] = depth == 0 ? top : below;
+                if (depth < cover && !rock) chunk[x, y, z] = depth > 0 ? below : y > column.Ground ? archTop : top;
                 else if (rock || column.Region == Region.Canyon && y > CanyonFloor - 8) chunk[x, y, z] = Layers[(y + bend) % Layers.Length];
                 else chunk[x, y, z] = Underground(wx, y, wz);
                 depth++;
@@ -491,7 +555,7 @@ namespace MinerBuilder
                 if (wx * wx + wz * wz < 100) continue;
 
                 Column column = Map(x, z);
-                if (Random01(cx, 0, cz, 56) >= TreeChance(column, wx, wz) || IsCliff(x, z) || IsUnderArch(wx, wz)) continue;
+                if (Random01(cx, 0, cz, 56) >= TreeChance(column, wx, wz) || IsCliff(x, z) || IsUnderArch(wx, wz) || column.Ground < column.Water) continue;
                 trees.Add(new Tree { X = x, Y = column.Ground + 1, Z = z, WorldX = wx, WorldZ = wz, Region = column.Region });
             }
         }
