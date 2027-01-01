@@ -72,6 +72,7 @@ namespace MinerBuilder
 
             itemName = Ui.AddShadowText("Item Name", transform, Ui.Bottom, new Vector2(0f, 125f), new Vector2(600f, 40f), 26, TextAnchor.MiddleCenter);
             hint = Ui.AddShadowText("Hint", transform, Ui.Bottom, new Vector2(0f, 162f), new Vector2(900f, 40f), 24, TextAnchor.MiddleCenter);
+            Ui.AddShadowText("Keys", transform, Ui.Bottom, new Vector2(475f, 60f), new Vector2(220f, 72f), 22, TextAnchor.MiddleLeft).text = "E   Inventory\nEsc   Menu";
             problem = Ui.AddShadowText("Save Problem", transform, new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(1500f, 70f), 26, TextAnchor.MiddleCenter);
         }
     }

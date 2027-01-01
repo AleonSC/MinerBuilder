@@ -6,7 +6,7 @@ using UnityEngine.InputSystem;
 namespace MinerBuilder
 {
     /// <summary>
-    /// The item screen. E opens it with a small crafting grid. Right-clicking a block opens it with what is
+    /// The item screen. E or I opens it with a small crafting grid. Right-clicking a block opens it with what is
     /// in there: a chest's slots, a machine, the list of a sorting pipe or a big crafting grid. The player's
     /// own slots are always below.
     /// </summary>
@@ -83,13 +83,14 @@ namespace MinerBuilder
             Mouse mouse = Mouse.current;
             if (keyboard == null || mouse == null) return;
 
+            bool toggled = keyboard.eKey.wasPressedThisFrame || keyboard.iKey.wasPressedThisFrame;
             if (!screen.activeSelf)
             {
-                if (player.HasControl && keyboard.eKey.wasPressedThisFrame) Open(null, null, null, false, "Crafting");
+                if (player.HasControl && toggled) Open(null, null, null, false, "Inventory and crafting");
                 return;
             }
 
-            if (keyboard.eKey.wasPressedThisFrame || keyboard.escapeKey.wasPressedThisFrame)
+            if (toggled || keyboard.escapeKey.wasPressedThisFrame)
             {
                 Close();
                 return;
@@ -312,7 +313,7 @@ namespace MinerBuilder
             BuildFilterPage();
             BuildCraftPage();
 
-            Ui.AddText("Own Label", panel, Ui.Center, new Vector2(-148f, 58f), new Vector2(400f, 36f), 22, TextAnchor.MiddleLeft).text = "Inventory";
+            Ui.AddText("Own Label", panel, Ui.Center, new Vector2(-148f, 58f), new Vector2(400f, 36f), 22, TextAnchor.MiddleLeft).text = "Your items";
             for (int i = 0; i < Own.Size; i++)
             {
                 int row = i / Columns - 1;

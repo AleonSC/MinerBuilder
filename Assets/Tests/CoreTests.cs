@@ -373,6 +373,20 @@ namespace MinerBuilder.Tests
             }
         }
 
+        [Test]
+        public void WorldNames_OnlyAllowWhatEverySystemCanStore()
+        {
+            var taken = new[] { "World 1", "world 2", "Base" };
+            foreach (string good in new[] { "World 4", "My  base!", "Ünï", "v1.2", "Console", new string('a', WorldNames.MaxLength) })
+                Assert.AreEqual("", WorldNames.Problem(WorldNames.Clean(good), taken), good);
+            foreach (string bad in new[] { "", "   ", " .. ", "base", " Base ", "a/b", "a\\b", "a:b", "a\nb", "con", "NUL.txt", "..\\up", new string('a', WorldNames.MaxLength + 1) })
+                Assert.AreNotEqual("", WorldNames.Problem(WorldNames.Clean(bad), taken), bad);
+
+            Assert.AreEqual("a b", WorldNames.Clean(" .a b. . "));
+            Assert.AreEqual("World 3", WorldNames.Free(taken));
+            Assert.AreEqual("World 1", WorldNames.Free(new string[0]));
+        }
+
         static void AssertFileProblem(System.Action action)
         {
             try

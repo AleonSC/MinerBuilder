@@ -2,7 +2,7 @@
 
 A block mining and building game. Unity **6000.7.1f1**, URP.
 
-Open the folder in Unity Hub, open `Assets/Scenes/Game.unity`, press Play.
+Open the folder in Unity Hub and press Play. The game starts in the main menu, whichever scene is open.
 
 | Input | Action |
 |---|---|
@@ -10,11 +10,11 @@ Open the folder in Unity Hub, open `Assets/Scenes/Game.unity`, press Play.
 | Hold left mouse | Mine |
 | Right mouse | Place, open a crafting table, chest, machine or sorting pipe, or switch a pipe's end |
 | 1-9 or scroll | Pick a hotbar slot |
-| E | Inventory and crafting |
+| E or I | Inventory and crafting |
 | Q | Throw one of what you hold |
 | R | Choose which bits you cut or place at once |
 | F | Change how blocks look |
-| Esc | Pause, save and switch worlds |
+| Esc | Pause and save |
 
 ## Getting started
 
@@ -144,9 +144,11 @@ Your looks are saved as PNGs in `Looks/<block name>` inside Unity's [persistent 
 
 ## Worlds
 
-The world saves itself every 15 seconds, when you pause and when you quit. Press Esc to start a new world or open another one.
+Click Play in the main menu to open, make or delete a world. To switch worlds while playing, press Esc and choose **Save and quit to main menu**.
 
-Each world is a folder in `Worlds`, next to `Looks`. Copy it to back it up, rename it to rename the world, or delete it to delete the world. Do that while the game is closed.
+The world saves itself every 15 seconds, when you pause and when you quit. Everything stands still while the game is paused.
+
+Each world is a folder in `Worlds`, next to `Looks`. Copy it to back it up or rename it to rename the world. Do that while the game is closed.
 
 Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, saved blocks with the old name load as air.
 

@@ -1,22 +1,16 @@
-using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.SceneManagement;
+using UnityEngine.InputSystem;
 
 namespace MinerBuilder
 {
-    /// <summary>Shown while the mouse is free: the controls, and the list of worlds.</summary>
+    /// <summary>Opens with Escape, or when the window loses focus. The game stands still and is saved.</summary>
     public sealed class PauseMenu : MonoBehaviour
     {
-        const int Rows = 4;
-
         [SerializeField] PlayerController player;
         [SerializeField] WorldSaver saver;
 
-        readonly UnityEngine.UI.Text[] rows = new UnityEngine.UI.Text[Rows];
-        List<string> worlds = new List<string>();
-        GameObject screen;
-        UnityEngine.UI.Text pageLabel, status;
-        int page;
+        GameObject screen, main, controls;
+        UnityEngine.UI.Text world, status;
 
         void Start()
         {
@@ -29,85 +23,60 @@ namespace MinerBuilder
 
         void Update()
         {
-            bool paused = player.Paused;
-            if (paused == screen.activeSelf) return;
-            screen.SetActive(paused);
-            if (!paused) return;
+            // The Escape that pauses the game gets here in the same frame, so it must not reach the lines below.
+            if (player.Paused != screen.activeSelf)
+            {
+                if (player.Paused) Open();
+                else screen.SetActive(false);
+                return;
+            }
 
-            bool saved = saver.Save();
-            status.text = saved ? "World saved" : saver.Problem;
-            worlds = WorldList.All();
-            page = Mathf.Max(0, worlds.IndexOf(WorldList.Current)) / Rows;
-            Refresh();
+            Keyboard keyboard = Keyboard.current;
+            if (!player.Paused || keyboard == null || !keyboard.escapeKey.wasPressedThisFrame) return;
+            if (controls.activeSelf) ShowControls(false);
+            else player.Resume();
+        }
+
+        void Open()
+        {
+            screen.SetActive(true);
+            ShowControls(false);
+            world.text = WorldList.Current;
+            status.text = saver.Save() ? "World saved" : saver.Problem;
         }
 
         void Build()
         {
-            // The whole backdrop is a button, so a click anywhere off the panel goes back to the game.
-            UnityEngine.UI.Button backdrop = Ui.AddButton("Backdrop", transform, Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0.6f), player.Resume);
-            backdrop.transition = UnityEngine.UI.Selectable.Transition.None;
-            Ui.Stretch((RectTransform)backdrop.transform, 0f);
+            UnityEngine.UI.Image backdrop = Ui.AddImage("Backdrop", transform, Ui.Center, Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0.6f));
+            backdrop.raycastTarget = true;
+            Ui.Stretch(backdrop.rectTransform, 0f);
             screen = backdrop.gameObject;
-            Transform root = screen.transform;
 
-            Ui.AddText("Title", root, Ui.Center, new Vector2(0f, 370f), new Vector2(900f, 70f), 48, TextAnchor.MiddleCenter).text = "Click to play";
-            Ui.AddText("Controls", root, Ui.Center, new Vector2(0f, 220f), new Vector2(1200f, 200f), 28, TextAnchor.MiddleCenter).text =
-                "WASD move   Shift sprint   Space jump\nHold left mouse to mine   Right mouse to place or use a block\n1-9 or scroll to pick a block   R to change the chisel   E to make things\nF to change how blocks look   Esc to free the mouse";
+            Transform panel = Ui.AddPanel("Pause", screen.transform, Vector2.zero, new Vector2(560f, 500f));
+            main = panel.gameObject;
+            Ui.AddText("Title", panel, Ui.Center, new Vector2(0f, 180f), new Vector2(500f, 70f), 48, TextAnchor.MiddleCenter).text = "Paused";
+            world = Ui.AddText("World", panel, Ui.Center, new Vector2(0f, 125f), new Vector2(500f, 40f), 24, TextAnchor.MiddleCenter);
+            world.supportRichText = false;
+            var size = new Vector2(440f, 64f);
+            Ui.AddTextButton("Resume", panel, new Vector2(0f, 50f), size, Ui.Accent, player.Resume);
+            Ui.AddTextButton("Controls", panel, new Vector2(0f, -30f), size, Ui.Control, () => ShowControls(true));
+            Ui.AddTextButton("Save and quit to main menu", panel, new Vector2(0f, -110f), size, Ui.Control, Quit);
+            status = Ui.AddText("Status", panel, Ui.Center, new Vector2(0f, -198f), new Vector2(520f, 90f), 20, TextAnchor.MiddleCenter);
 
-            UnityEngine.UI.Image panel = Ui.AddImage("Worlds", root, Ui.Center, new Vector2(0f, -145f), new Vector2(560f, 450f), Ui.SolidPanel);
-            panel.raycastTarget = true;
-            Transform list = panel.transform;
-            Ui.AddText("Heading", list, Ui.Center, new Vector2(0f, 185f), new Vector2(500f, 50f), 32, TextAnchor.MiddleLeft).text = "Worlds";
-
-            for (int i = 0; i < Rows; i++)
-            {
-                int row = i;
-                rows[i] = Ui.AddTextButton($"World Row {i + 1}", list, new Vector2(0f, 125f - i * 60f), new Vector2(500f, 52f), Ui.Control,
-                    () => Open(worlds[page * Rows + row]));
-            }
-
-            Ui.AddTextButton("<", list, new Vector2(-225f, -115f), new Vector2(50f, 44f), Ui.Control, () => TurnPage(-1));
-            pageLabel = Ui.AddText("Page", list, Ui.Center, new Vector2(-137f, -115f), new Vector2(110f, 44f), 22, TextAnchor.MiddleCenter);
-            Ui.AddTextButton(">", list, new Vector2(-49f, -115f), new Vector2(50f, 44f), Ui.Control, () => TurnPage(1));
-            Ui.AddTextButton("New world", list, new Vector2(0f, -180f), new Vector2(500f, 56f), Ui.Accent, () => Open(WorldList.NewName()));
-
-            status = Ui.AddText("Status", root, Ui.Center, new Vector2(0f, -410f), new Vector2(1300f, 60f), 24, TextAnchor.MiddleCenter);
+            controls = Ui.AddControls(screen.transform, Vector2.zero, () => ShowControls(false));
         }
 
-        void Open(string world)
+        void ShowControls(bool show)
         {
-            if (world == WorldList.Current)
-            {
-                player.Resume();
-                return;
-            }
+            controls.SetActive(show);
+            main.SetActive(!show);
+        }
 
+        void Quit()
+        {
             // Leaving without a save would lose work. A world that can't be read has none to lose.
-            if (!saver.Save() && saver.CanSave)
-            {
-                status.text = saver.Problem;
-                return;
-            }
-            WorldList.Current = world;
-            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
-        }
-
-        void TurnPage(int by)
-        {
-            page = Mathf.Clamp(page + by, 0, (worlds.Count - 1) / Rows);
-            Refresh();
-        }
-
-        void Refresh()
-        {
-            pageLabel.text = $"{page + 1} of {(worlds.Count - 1) / Rows + 1}";
-            for (int i = 0; i < Rows; i++)
-            {
-                int index = page * Rows + i;
-                rows[i].transform.parent.gameObject.SetActive(index < worlds.Count);
-                if (index < worlds.Count)
-                    rows[i].text = worlds[index] == WorldList.Current ? $"{worlds[index]} (open now)" : worlds[index];
-            }
+            if (!saver.Save() && saver.CanSave) status.text = saver.Problem;
+            else WorldList.Leave();
         }
     }
 }

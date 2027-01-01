@@ -94,6 +94,8 @@ namespace MinerBuilder
                 SetControl(false);
                 active = false;
             }
+            // Nothing moves while the game is paused, not even a fall.
+            if (Paused) return;
             if (active) Look(mouse.delta.ReadValue());
             Walk(active ? keyboard : null);
         }

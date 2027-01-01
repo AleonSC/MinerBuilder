@@ -12,6 +12,7 @@ namespace MinerBuilder
         public static readonly Color SolidPanel = new Color32(0x1E, 0x24, 0x2C, 0xF5);
         public static readonly Color Control = new Color32(0x3A, 0x44, 0x50, 0xFF);
         public static readonly Color Accent = new Color32(0xF2, 0xB1, 0x34, 0xFF);
+        public static readonly Color Danger = new Color32(0xB8, 0x3A, 0x34, 0xFF);
         public static readonly Color Light = new Color32(0xF7, 0xF3, 0xE8, 0xFF);
         public static readonly Color Dark = new Color32(0x1E, 0x24, 0x2C, 0xFF);
 
@@ -94,6 +95,51 @@ namespace MinerBuilder
             text.text = label;
             text.color = color == Accent ? Dark : Light;
             return text;
+        }
+
+        /// <summary>A box to type one line into. Enter submits it.</summary>
+        public static UnityEngine.UI.InputField AddInputField(string label, Transform parent, Vector2 position, Vector2 size, int maxLength, Action onSubmit)
+        {
+            UnityEngine.UI.Image box = AddImage(label, parent, Center, position, size, Control);
+            box.raycastTarget = true;
+            UnityEngine.UI.Text text = AddText("Text", box.transform, Center, Vector2.zero, Vector2.zero, 26, TextAnchor.MiddleLeft);
+            Stretch(text.rectTransform, 12f);
+            text.supportRichText = false;
+
+            var field = box.gameObject.AddComponent<UnityEngine.UI.InputField>();
+            field.targetGraphic = box;
+            field.textComponent = text;
+            field.characterLimit = maxLength;
+            field.customCaretColor = true;
+            field.caretColor = Light;
+            field.caretWidth = 2;
+            field.selectionColor = new Color(Accent.r, Accent.g, Accent.b, 0.4f);
+            field.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.None };
+            field.onSubmit.AddListener(_ => onSubmit());
+            return field;
+        }
+
+        /// <summary>A solid box in the middle of the screen to put a menu on.</summary>
+        public static Transform AddPanel(string label, Transform parent, Vector2 position, Vector2 size)
+        {
+            UnityEngine.UI.Image panel = AddImage(label, parent, Center, position, size, SolidPanel);
+            panel.raycastTarget = true;
+            return panel.transform;
+        }
+
+        /// <summary>A panel that lists the controls. Starts hidden.</summary>
+        public static GameObject AddControls(Transform parent, Vector2 position, Action onBack)
+        {
+            Transform panel = AddPanel("Controls", parent, position, new Vector2(900f, 620f));
+            AddText("Heading", panel, Center, new Vector2(0f, 260f), new Vector2(800f, 60f), 36, TextAnchor.MiddleCenter).text = "Controls";
+            // Both columns have the same number of lines, so they stay level.
+            AddText("Keys", panel, Center, new Vector2(-250f, 20f), new Vector2(300f, 400f), 26, TextAnchor.MiddleLeft).text =
+                "WASD\nShift\nSpace\nHold left mouse\nRight mouse\n1-9 or scroll\nE or I\nQ\nR\nF\nEsc";
+            AddText("Actions", panel, Center, new Vector2(160f, 20f), new Vector2(500f, 400f), 26, TextAnchor.MiddleLeft).text =
+                "Move\nSprint\nJump\nMine\nPlace or use a block\nPick a hotbar slot\nInventory and crafting\nThrow one of what you hold\nChoose a chisel shape\nChange how blocks look\nPause";
+            AddTextButton("Back", panel, new Vector2(0f, -250f), new Vector2(300f, 60f), Control, onBack);
+            panel.gameObject.SetActive(false);
+            return panel.gameObject;
         }
 
         /// <summary>A slider from 0 to 1.</summary>

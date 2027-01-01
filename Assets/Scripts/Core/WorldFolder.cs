@@ -13,7 +13,9 @@ namespace MinerBuilder
         readonly string path;
         readonly BlockLooks looks;
 
-        string StatePath => Path.Combine(path, "world.dat");
+        const string StateFile = "world.dat";
+
+        string StatePath => Path.Combine(path, StateFile);
         string BackupPath => StatePath + ".bak";
         string ChunkPath(Vector2Int coord) => Path.Combine(path, "chunks", $"{coord.x}.{coord.y}.chunk");
 
@@ -21,6 +23,13 @@ namespace MinerBuilder
         {
             this.path = path;
             this.looks = looks;
+        }
+
+        /// <summary>When the world in this folder was last saved, or when the folder changed if it has no world file.</summary>
+        public static DateTime LastSaved(string path)
+        {
+            string state = Path.Combine(path, StateFile);
+            return File.Exists(state) ? File.GetLastWriteTime(state) : Directory.GetLastWriteTime(path);
         }
 
         /// <summary>Returns null for a new world. Throws if there is a save that can't be read.</summary>
