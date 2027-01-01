@@ -60,12 +60,15 @@ namespace MinerBuilder
             });
         }
 
-        /// <summary>Returns false if this chunk was never saved. Throws if its file can't be read.</summary>
-        public bool TryLoadChunk(Vector2Int coord, Chunk chunk)
+        /// <summary>
+        /// Returns false if this chunk was never saved. Throws if its file can't be read.
+        /// <paramref name="generate"/> makes the ground below chunks from before worlds were taller.
+        /// </summary>
+        public bool TryLoadChunk(Vector2Int coord, Chunk chunk, Action<Chunk, Vector2Int> generate)
         {
             string file = ChunkPath(coord);
             if (!File.Exists(file)) return false;
-            using (FileStream stream = File.OpenRead(file)) ChunkCodec.Read(stream, chunk, looks);
+            using (FileStream stream = File.OpenRead(file)) ChunkCodec.Read(stream, chunk, looks, fresh => generate(fresh, coord));
             return true;
         }
 

@@ -26,6 +26,9 @@ namespace MinerBuilder
         const int PillarCell = 30;
         const int ArchCell = 112;
         const int ArchReach = 32;
+        // Heights in here count from the bottom of the land. Plain ground goes on for this many blocks below it.
+        const int Lift = AddedDepth;
+        const int LandHeight = 128;
         const int CanyonFloor = 22;
         // How far from the water the ground is shaped into a shore.
         const float Shore = 12f;
@@ -80,18 +83,16 @@ namespace MinerBuilder
         }
 
         readonly Region[] order = { Region.Meadow, Region.Blossom, Region.Autumn, Region.Peaks, Region.Canyon };
-        readonly bool hasWater;
         readonly Column[] map = new Column[MapSize * MapSize];
         readonly List<Tree> trees = new List<Tree>();
         readonly List<Arch> arches = new List<Arch>();
-        readonly bool[] solid = new bool[Chunk.Height + 1];
+        readonly bool[] solid = new bool[LandHeight + 1];
         int cornerX, cornerZ;
         readonly float[] distances = new float[9];
         readonly float[] weights = new float[RegionCount];
 
-        public Landscape(int seed, bool hasWater = true) : base(seed)
+        public Landscape(int seed) : base(seed)
         {
-            this.hasWater = hasWater;
             // The meadow stays first, so that is where the player starts.
             for (int i = RegionCount - 1; i > 1; i--)
             {
@@ -175,11 +176,11 @@ namespace MinerBuilder
                 total += weights[i];
                 if (weights[i] > weights[main]) main = i;
             }
-            column.Base = Mathf.Clamp(Mathf.FloorToInt(height / total), 8, Chunk.Height - 8);
+            column.Base = Mathf.Clamp(Mathf.FloorToInt(height / total), 8, LandHeight - 8);
             // Cliffs and water belong to one region and shrink to nothing at its border.
             float rise = Smooth(0.5f, 0.9f, weights[main] / total);
             column.Offshore = -Shore;
-            if (hasWater && rise > 0f) AddWater(ref column, (Region)main, x, z, rise);
+            if (rise > 0f) AddWater(ref column, (Region)main, x, z, rise);
             column.Top = column.Base;
             if (rise > 0f) AddCliffs(ref column, (Region)main, x, z, rise);
 
@@ -294,7 +295,7 @@ namespace MinerBuilder
             }
             // Round off the edge at the top.
             rise = rise * share - Mathf.Clamp(3f - column.Inside, 0f, 3f);
-            column.Top = Mathf.Clamp(column.Base + Mathf.RoundToInt(rise), column.Base, Chunk.Height - 20);
+            column.Top = Mathf.Clamp(column.Base + Mathf.RoundToInt(rise), column.Base, LandHeight - 20);
 
             column.Hollow = 1f;
             float edge = region == Region.Canyon && column.Inside > CanyonLedge - 4f ? CanyonLedge : 0f;
@@ -420,7 +421,7 @@ namespace MinerBuilder
             for (int y = 0; y < solid.Length; y++) solid[y] = y <= column.Ground && IsSolid(column, wx, y, wz);
             foreach (Arch arch in arches)
             {
-                int end = Mathf.Min(arch.Y + Mathf.CeilToInt(arch.Height) + 6, Chunk.Height - 1);
+                int end = Mathf.Min(arch.Y + Mathf.CeilToInt(arch.Height) + 6, LandHeight - 1);
                 for (int y = arch.Y - 8; y <= end; y++)
                 {
                     if (y < 1 || solid[y] || !IsInArch(arch, wx, y, wz)) continue;
@@ -431,7 +432,7 @@ namespace MinerBuilder
 
             int bend = column.Region == Region.Canyon ? (int)(Noise(wx / 40f, wz / 40f, 51) * 3f) : 0;
             for (int y = column.Base + 1; y <= column.Water; y++)
-                if (!solid[y]) chunk[x, y, z] = Blocks.Water;
+                if (!solid[y]) chunk[x, Lift + y, z] = Blocks.Water;
 
             int depth = 0;
             for (int y = highest; y > 0; y--)
@@ -444,11 +445,12 @@ namespace MinerBuilder
                 bool rock = column.Region == Region.Canyon && y > column.Base;
                 // Arches are bare rock with a thin cover.
                 int cover = y > column.Ground ? Mathf.Min(soil, 1) : soil;
-                if (depth < cover && !rock) chunk[x, y, z] = depth > 0 ? below : y > column.Ground ? archTop : top;
-                else if (rock || column.Region == Region.Canyon && y > CanyonFloor - 8) chunk[x, y, z] = Layers[(y + bend) % Layers.Length];
-                else chunk[x, y, z] = Underground(wx, y, wz);
+                if (depth < cover && !rock) chunk[x, Lift + y, z] = depth > 0 ? below : y > column.Ground ? archTop : top;
+                else if (rock || column.Region == Region.Canyon && y > CanyonFloor - 8) chunk[x, Lift + y, z] = Layers[(y + bend) % Layers.Length];
+                else chunk[x, Lift + y, z] = Underground(wx, Lift + y, wz);
                 depth++;
             }
+            for (int y = Lift; y > 0; y--) chunk[x, y, z] = Underground(wx, y, wz);
             chunk[x, 0, z] = Blocks.Bedrock;
         }
 
@@ -642,7 +644,7 @@ namespace MinerBuilder
                 {
                     if (dx * dx + dz * dz > radius * radius) continue;
                     ushort leaves = Random01(tree.WorldX + dx, tree.Y + up, tree.WorldZ + dz, 59) < snow ? Blocks.Snow : Blocks.PineLeaves;
-                    SetIfInside(chunk, tree.X + dx, tree.Y + up, tree.Z + dz, leaves, onlyAir: true);
+                    SetIfInside(chunk, tree.X + dx, Lift + tree.Y + up, tree.Z + dz, leaves, onlyAir: true);
                 }
             }
             PlaceTrunk(chunk, tree, height - 1);
@@ -651,7 +653,7 @@ namespace MinerBuilder
         static void PlaceTrunk(Chunk chunk, Tree tree, int height)
         {
             for (int up = 0; up < height; up++)
-                SetIfInside(chunk, tree.X, tree.Y + up, tree.Z, Blocks.Log, onlyAir: false);
+                SetIfInside(chunk, tree.X, Lift + tree.Y + up, tree.Z, Blocks.Log, onlyAir: false);
         }
 
         /// <summary>A round clump of leaves with a ragged edge, its middle given from the foot of the tree.</summary>
@@ -664,7 +666,7 @@ namespace MinerBuilder
             {
                 float edge = (dx * dx + dz * dz) / (radius * radius) + dy * dy / (height * height);
                 if (edge > 1f - Random01(tree.WorldX + x + dx, tree.Y + up + dy, tree.WorldZ + z + dz, 60) * 0.35f) continue;
-                SetIfInside(chunk, tree.X + x + dx, tree.Y + up + dy, tree.Z + z + dz, leaves, onlyAir: true);
+                SetIfInside(chunk, tree.X + x + dx, Lift + tree.Y + up + dy, tree.Z + z + dz, leaves, onlyAir: true);
             }
         }
 

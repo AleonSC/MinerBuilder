@@ -8,7 +8,8 @@ namespace MinerBuilder
     /// </summary>
     public sealed class ClassicTerrain : TerrainGenerator
     {
-        const int SandLevel = 19;
+        const int LowestGround = AddedDepth + 12;
+        const int SandLevel = LowestGround + 7;
         const int TreeReach = 2;
 
         public ClassicTerrain(int seed) : base(seed) { }
@@ -23,7 +24,8 @@ namespace MinerBuilder
             {
                 int wx = originX + x, wz = originZ + z;
                 int ground = GroundHeight(wx, wz);
-                for (int y = 0; y <= ground; y++)
+                // From the top, so the chunk makes room for the whole column at once.
+                for (int y = ground; y >= 0; y--)
                     chunk[x, y, z] = GroundBlock(wx, y, wz, ground);
             }
 
@@ -41,7 +43,7 @@ namespace MinerBuilder
         {
             float hills = Noise(x / 48f, z / 48f, 1) * 18f;
             float bumps = Noise(x / 14f, z / 14f, 2) * 5f;
-            return 12 + Mathf.FloorToInt(hills + bumps);
+            return LowestGround + Mathf.FloorToInt(hills + bumps);
         }
 
         ushort GroundBlock(int x, int y, int z, int ground)
@@ -79,7 +81,7 @@ namespace MinerBuilder
                 for (int dx = -radius; dx <= radius; dx++)
                 {
                     bool corner = Mathf.Abs(dx) == radius && Mathf.Abs(dz) == radius;
-                    if (corner && (ly > top || Random01(wx + dx, ly, wz + dz, 9) < 0.5f)) continue;
+                    if (corner && (ly > top || Random01(wx + dx, ly - AddedDepth, wz + dz, 9) < 0.5f)) continue;
                     SetIfInside(chunk, x + dx, ly, z + dz, Blocks.Leaves, onlyAir: true);
                 }
             }

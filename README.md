@@ -33,10 +33,8 @@ A new world is made of large regions, each about 380 blocks across. You start in
 | Meadow | Overhanging cliffs and stone arches over low hills, lakes | Daisies, lavender, wide oaks |
 | Blossom valley | Tall rock pillars with trees on top, a winding river | Pink trees, fallen petals |
 | Autumn forest | A plateau split by deep gorges, with rivers in them and natural bridges across | Golden grass, orange and red trees |
-| Peaks | Sharp mountains up to the top of the world, lakes between them | Snow, pines |
+| Peaks | Sharp mountains up to 90 blocks high, lakes between them | Snow, pines |
 | Canyon | Layered walls in two steps, arches, a river with green banks | Red, orange and pale rock, sand. No trees |
-
-The world is 128 blocks high.
 
 Worlds from before regions or water keep their old terrain. Make a new world to see them.
 
@@ -165,6 +163,12 @@ Aim at a block and press F. Pick a look, then use it on just that block (or ever
 
 Your looks are saved as PNGs in `Looks/<block name>` inside Unity's [persistent data folder](https://docs.unity3d.com/ScriptReference/Application-persistentDataPath.html). You can also put your own there: 48x16 (top, side, bottom from left to right) or 16x16 for every face. To delete a look, delete its file. Changes there show up the next time you press Play.
 
+## Sounds
+
+Steps, mining and placing sound like the material: stone, wood, soil, sand, leaves or metal. Machines can be heard from up to 24 blocks away. There is wind and birdsong outside, and dripping deep underground.
+
+The volume slider is in the main menu and the pause menu.
+
 ## Worlds
 
 Click Play in the main menu to open, make or delete a world. To switch worlds while playing, press Esc and choose **Save and quit to main menu**.
@@ -175,16 +179,21 @@ Each world is a folder in `Worlds`, next to `Looks`. Copy it to back it up or re
 
 Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, saved blocks with the old name load as air.
 
+Worlds are 384 blocks tall: at least 120 blocks of ground down to bedrock, and at least 130 to build up, even on a mountain. Worlds from when the limit was 64 get the extra depth and height the first time you open them, with everything you built still in place.
+
 ## Layout
 
 - `Assets/Scripts/Core`: world data, terrain, meshing, collision, inventory, crafting, drops. No scene objects, covered by `Assets/Tests`.
 - `Assets/Scripts/Game`: the components in the scene (world, player, mining and placing, breaking effects, screens).
 - `Assets/Resources/Blocks`: one folder per built-in style, each with one 16x16 PNG per block texture.
-- `Assets/Resources/Items`: one 16x16 PNG per item that isn't a block.
+- `Assets/Resources/Items`: one 16x16 PNG per item that isn't a block, and `hand.png` for the player's arm.
+- `Assets/Resources/Sounds`: every sound as a WAV file.
 
-**Change the land:** each region in `Landscape.cs` has its low ground in `BaseHeight`, its water in `AddWater`, its cliffs in `AddCliffs`, `Inside` and `IsRock`, its surface in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `TerrainGenerator.Latest` instead. `ClassicTerrain.cs` and the `hasWater` switch are kept for old worlds that way.
+**Change the land:** each region in `Landscape.cs` has its low ground in `BaseHeight`, its water in `AddWater`, its cliffs in `AddCliffs`, `Inside` and `IsRock`, its surface in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `TerrainGenerator.Latest` instead. `ClassicTerrain.cs` is kept for old worlds that way.
 
-**Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG to every style folder with Read/Write enabled and compression off. Its bits are added by themselves.
+**Change a sound:** replace its file. Files that only differ in the number at the end are variations, and the game picks one at random. Add another number for more variety.
+
+**Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG to every style folder with Read/Write enabled and compression off. Its bits are added by themselves. It sounds like the tool that mines it, unless you pass `sound:`.
 
 **Add a block that holds items:** also pass `slots:` in its `Define` line. Opening, saving, mining and pipes then work like with a chest.
 
@@ -194,7 +203,7 @@ Saves refer to blocks and looks by name. If you rename a block in `Blocks.cs`, s
 
 **Add something a machine makes:** add a line to `Process.All`.
 
-**Add a machine:** pass `isMachine: true` in its `Define` line, then add its lines to `Process.All`.
+**Add a machine:** pass `isMachine: true` in its `Define` line, then add its lines to `Process.All`. Add a `name_loop.wav` to `Sounds` for the noise it makes while it runs.
 
 **Add a fuel:** pass `burns:` with the seconds it lasts in its `Define` line.
 

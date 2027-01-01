@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -14,23 +15,22 @@ namespace MinerBuilder
     public static class ChunkCodec
     {
         // Version 2 added carved blocks, version 3 containers, version 4 pipes, version 5 machines
-        // and version 6 what pipes let through. Version 7 made chunks taller.
+        // and version 6 what pipes let through. Version 7 stores only the layers in use, for taller worlds.
         const byte Version = 7;
         const int OldHeight = 64;
-        const int BlockCount = Chunk.Size * Chunk.Size * Chunk.Height;
 
         public static void Write(Stream stream, Chunk chunk, BlockLooks looks)
         {
             var palette = new Dictionary<int, ushort>();
             var names = new List<(ushort Block, byte Look)>();
-            var cells = new ushort[BlockCount];
+            var cells = new ushort[Chunk.Size * Chunk.Size * chunk.Layers];
             var carved = new List<(int Cell, CarvedBlock Block)>();
             var containers = new List<(int Cell, Inventory Items)>();
             var pipes = new List<(int Cell, Pipe Pipe)>();
             var machines = new List<(int Cell, Machine Machine)>();
 
             int cell = 0;
-            for (int y = 0; y < Chunk.Height; y++)
+            for (int y = 0; y < chunk.Layers; y++)
             for (int z = 0; z < Chunk.Size; z++)
             for (int x = 0; x < Chunk.Size; x++)
             {
@@ -63,6 +63,7 @@ namespace MinerBuilder
                     writer.Write(Blocks.Get(block).Name);
                     writer.Write(looks.NameOf(block, look));
                 }
+                writer.Write((ushort)chunk.Layers);
                 foreach (ushort index in cells) writer.Write(index);
 
                 writer.Write(carved.Count);
@@ -98,8 +99,11 @@ namespace MinerBuilder
             }
         }
 
-        /// <summary>Fills the chunk, or throws and leaves it untouched if the data is damaged.</summary>
-        public static void Read(Stream stream, Chunk chunk, BlockLooks looks)
+        /// <summary>
+        /// Fills an empty chunk, or throws and leaves it untouched if the data is damaged. Chunks from before worlds
+        /// were taller move up, and <paramref name="generate"/> makes the ground that is new below them.
+        /// </summary>
+        public static void Read(Stream stream, Chunk chunk, BlockLooks looks, Action<Chunk> generate = null)
         {
             int version = stream.ReadByte();
             if (version < 1 || version > Version) throw new InvalidDataException($"Unknown chunk version {version}.");
@@ -116,10 +120,11 @@ namespace MinerBuilder
                     if (Blocks.TryFind(block, out ushort id)) palette[i] = (id, looks.Find(id, look));
                 }
 
-                // Cells go from the bottom up, so whatever an old chunk doesn't have is air on top.
-                var cells = new ushort[BlockCount];
-                int height = version < 7 ? OldHeight : Chunk.Height;
-                for (int i = 0; i < Chunk.Size * Chunk.Size * height; i++)
+                bool isOld = version < 7;
+                int layers = isOld ? OldHeight : reader.ReadUInt16();
+                if (layers > Chunk.Height) throw new InvalidDataException("The chunk file is damaged.");
+                var cells = new ushort[Chunk.Size * Chunk.Size * layers];
+                for (int i = 0; i < cells.Length; i++)
                 {
                     cells[i] = reader.ReadUInt16();
                     if (cells[i] >= palette.Length) throw new InvalidDataException("The chunk file is damaged.");
@@ -159,11 +164,20 @@ namespace MinerBuilder
                     machines[position] = (reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
                 }
 
+                if (isOld) generate?.Invoke(chunk);
+                int bottom = isOld ? TerrainGenerator.AddedDepth : 0;
                 int cell = 0;
-                for (int y = 0; y < height; y++)
+                for (int y = bottom; y < bottom + layers; y++)
                 for (int z = 0; z < Chunk.Size; z++)
                 for (int x = 0; x < Chunk.Size; x++)
                 {
+                    // The old bedrock would lie in the middle of the ground.
+                    if (isOld && y == bottom && palette[cells[cell]].Block == Blocks.Bedrock)
+                    {
+                        cell++;
+                        continue;
+                    }
+
                     if (carved.TryGetValue(cell, out CarvedBlock voxels)) chunk.SetCarved(x, y, z, voxels);
                     else
                     {

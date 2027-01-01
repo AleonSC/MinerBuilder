@@ -52,16 +52,17 @@ namespace MinerBuilder
             Ui.Stretch(backdrop.rectTransform, 0f);
             screen = backdrop.gameObject;
 
-            Transform panel = Ui.AddPanel("Pause", screen.transform, Vector2.zero, new Vector2(560f, 500f));
+            Transform panel = Ui.AddPanel("Pause", screen.transform, Vector2.zero, new Vector2(560f, 560f));
             main = panel.gameObject;
-            Ui.AddText("Title", panel, Ui.Center, new Vector2(0f, 180f), new Vector2(500f, 70f), 48, TextAnchor.MiddleCenter).text = "Paused";
-            world = Ui.AddText("World", panel, Ui.Center, new Vector2(0f, 125f), new Vector2(500f, 40f), 24, TextAnchor.MiddleCenter);
+            Ui.AddText("Title", panel, Ui.Center, new Vector2(0f, 210f), new Vector2(500f, 70f), 48, TextAnchor.MiddleCenter).text = "Paused";
+            world = Ui.AddText("World", panel, Ui.Center, new Vector2(0f, 155f), new Vector2(500f, 40f), 24, TextAnchor.MiddleCenter);
             world.supportRichText = false;
             var size = new Vector2(440f, 64f);
-            Ui.AddTextButton("Resume", panel, new Vector2(0f, 50f), size, Ui.Accent, player.Resume);
-            Ui.AddTextButton("Controls", panel, new Vector2(0f, -30f), size, Ui.Control, () => ShowControls(true));
-            Ui.AddTextButton("Save and quit to main menu", panel, new Vector2(0f, -110f), size, Ui.Control, Quit);
-            status = Ui.AddText("Status", panel, Ui.Center, new Vector2(0f, -198f), new Vector2(520f, 90f), 20, TextAnchor.MiddleCenter);
+            Ui.AddTextButton("Resume", panel, new Vector2(0f, 80f), size, Ui.Accent, player.Resume);
+            Ui.AddTextButton("Controls", panel, new Vector2(0f, 0f), size, Ui.Control, () => ShowControls(true));
+            Ui.AddTextButton("Save and quit to main menu", panel, new Vector2(0f, -80f), size, Ui.Control, Quit);
+            Ui.AddVolume(panel, new Vector2(0f, -147f));
+            status = Ui.AddText("Status", panel, Ui.Center, new Vector2(0f, -224f), new Vector2(520f, 90f), 20, TextAnchor.MiddleCenter);
 
             controls = Ui.AddControls(screen.transform, Vector2.zero, () => ShowControls(false));
         }

@@ -83,46 +83,51 @@ namespace MinerBuilder
             int originX = coord.x * Chunk.Size;
             int originZ = coord.y * Chunk.Size;
 
-            for (int y = 0; y < Chunk.Height; y++)
-            for (int z = 0; z < Chunk.Size; z++)
-            for (int x = 0; x < Chunk.Size; x++)
+            for (int y = 0; y < chunk.Layers; y++)
             {
-                ushort id = chunk[x, y, z];
-                if (id == Blocks.Air) continue;
-                if (Blocks.Get(id).IsLiquid && water != null)
-                    AddWater(water, world, new Vector3Int(originX + x, y, originZ + z), new Vector3(x, y, z), looks.Resolve(id, BlockLooks.Follow));
-                if (!Blocks.Get(id).Solid) continue;
-
-                int hidden = 0;
-                for (int d = 0; d < 6; d++)
+                // Most of the ground is packed solid. There only the blocks on the chunk's border can show.
+                bool packed = chunk.IsOpaque(y - 1) && chunk.IsOpaque(y) && chunk.IsOpaque(y + 1);
+                for (int z = 0; z < Chunk.Size; z++)
+                for (int x = 0; x < Chunk.Size; x++)
                 {
-                    Vector3Int dir = Directions[d];
-                    int nx = x + dir.x, ny = y + dir.y, nz = z + dir.z;
-                    bool inside = ((nx | nz) & ~Chunk.Mask) == 0 && ny >= 0 && ny < Chunk.Height;
-                    ushort neighbour = inside ? chunk[nx, ny, nz] : world.GetBlock(originX + nx, ny, originZ + nz);
-                    bool covered = neighbour == Blocks.Carved
-                        ? world.GetCarved(new Vector3Int(originX + nx, ny, originZ + nz)).CoversSide(d ^ 1)
-                        : Blocks.Get(neighbour).Opaque;
-                    if (covered) hidden |= 1 << d;
-                }
+                    if (packed && x == 1 && z > 0 && z < Chunk.Mask) x = Chunk.Mask;
+                    ushort id = chunk[x, y, z];
+                    if (id == Blocks.Air) continue;
+                    if (Blocks.Get(id).IsLiquid && water != null)
+                        AddWater(water, world, new Vector3Int(originX + x, y, originZ + z), new Vector3(x, y, z), looks.Resolve(id, BlockLooks.Follow));
+                    if (!Blocks.Get(id).Solid) continue;
 
-                var offset = new Vector3(x, y, z);
-                if (id == Blocks.Carved)
-                {
-                    AddCarved(mesh, looks, null, chunk.GetCarved(x, y, z), offset, hidden);
-                    continue;
-                }
+                    int hidden = 0;
+                    for (int d = 0; d < 6; d++)
+                    {
+                        Vector3Int dir = Directions[d];
+                        int nx = x + dir.x, ny = y + dir.y, nz = z + dir.z;
+                        bool inside = ((nx | nz) & ~Chunk.Mask) == 0 && ny >= 0 && ny < Chunk.Height;
+                        ushort neighbour = inside ? chunk[nx, ny, nz] : world.GetBlock(originX + nx, ny, originZ + nz);
+                        bool covered = neighbour == Blocks.Carved
+                            ? world.GetCarved(new Vector3Int(originX + nx, ny, originZ + nz)).CoversSide(d ^ 1)
+                            : Blocks.Get(neighbour).Opaque;
+                        if (covered) hidden |= 1 << d;
+                    }
 
-                BlockLook look = looks.Resolve(id, chunk.GetLook(x, y, z));
-                if (Blocks.Get(id).IsPipe)
-                {
-                    AddCarved(mesh, looks, look, world.GetPipeFrame(new Vector3Int(originX + x, y, originZ + z)), offset, hidden);
-                    continue;
-                }
+                    var offset = new Vector3(x, y, z);
+                    if (id == Blocks.Carved)
+                    {
+                        AddCarved(mesh, looks, null, chunk.GetCarved(x, y, z), offset, hidden);
+                        continue;
+                    }
 
-                for (int d = 0; d < 6; d++)
-                    if ((hidden & (1 << d)) == 0)
-                        AddFace(mesh, d, offset + Corners[d][0], Vector2.one, UvRect(Tile(look, d), 0f, 0f, 1f, 1f));
+                    BlockLook look = looks.Resolve(id, chunk.GetLook(x, y, z));
+                    if (Blocks.Get(id).IsPipe)
+                    {
+                        AddCarved(mesh, looks, look, world.GetPipeFrame(new Vector3Int(originX + x, y, originZ + z)), offset, hidden);
+                        continue;
+                    }
+
+                    for (int d = 0; d < 6; d++)
+                        if ((hidden & (1 << d)) == 0)
+                            AddFace(mesh, d, offset + Corners[d][0], Vector2.one, UvRect(Tile(look, d), 0f, 0f, 1f, 1f));
+                }
             }
         }
 
@@ -181,6 +186,22 @@ namespace MinerBuilder
             Rect uv = UvRect(look.Side, part % 4 * piece, part / 4 % 4 * piece, piece, piece);
             for (int d = 0; d < 6; d++)
                 AddFace(mesh, d, middle + (Corners[d][0] - Vector3.one * 0.5f) * size, Vector2.one * size, uv);
+        }
+
+        /// <summary>
+        /// Adds an arm that points up, in the space from 0 to 1. Its tile has the four sides next to each other in
+        /// the lower 12 rows, fist up. Above those are the front of the fist and the other end, from the left.
+        /// </summary>
+        public static void AddArm(MeshData mesh, int tile)
+        {
+            var size = new Vector3(0.2f, 1f, 0.2f);
+            Vector3 lowest = (Vector3.one - size) * 0.5f;
+            for (int d = 0; d < 6; d++)
+            {
+                bool end = Directions[d].y != 0;
+                Rect uv = end ? UvRect(tile, d * 0.25f, 0.75f, 0.25f, 0.25f) : UvRect(tile, (d - 2) * 0.25f, 0f, 0.25f, 0.75f);
+                AddFace(mesh, d, lowest + Vector3.Scale(Corners[d][0], size), new Vector2(size.x, end ? size.z : size.y), uv);
+            }
         }
 
         /// <summary>Adds a cube with a block's look, given by its lowest corner.</summary>

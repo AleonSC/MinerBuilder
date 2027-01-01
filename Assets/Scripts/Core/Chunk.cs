@@ -10,10 +10,15 @@ namespace MinerBuilder
         public const int Bits = 4;
         public const int Size = 1 << Bits;
         public const int Mask = Size - 1;
-        public const int Height = 128;
+        public const int Height = 384;
 
-        readonly ushort[] blocks = new ushort[Size * Size * Height];
-        readonly byte[] looks = new byte[Size * Size * Height];
+        const int Layer = Size * Size;
+        // Memory is added this many layers at a time, so the open sky costs nothing.
+        const int LayerStep = 16;
+
+        ushort[] blocks = new ushort[0];
+        byte[] looks = new byte[0];
+        readonly ushort[] opaque = new ushort[Height];
         readonly Dictionary<int, CarvedBlock> carved = new Dictionary<int, CarvedBlock>();
         readonly Dictionary<int, Inventory> containers = new Dictionary<int, Inventory>();
         readonly Dictionary<int, Machine> machines = new Dictionary<int, Machine>();
@@ -22,12 +27,29 @@ namespace MinerBuilder
         /// <summary>Raised when the items in any container change.</summary>
         public event Action ContentsChanged;
 
+        /// <summary>Everything from this y up is air.</summary>
+        public int Layers => blocks.Length / Layer;
+
+        /// <summary>True if a layer has no gaps to see through. The world ends in bedrock, so everything below it counts.</summary>
+        public bool IsOpaque(int y) => y < 0 || (y < Height && opaque[y] == Layer);
+
         public ushort this[int x, int y, int z]
         {
-            get => blocks[Index(x, y, z)];
+            get
+            {
+                int index = Index(x, y, z);
+                return index < blocks.Length ? blocks[index] : Blocks.Air;
+            }
             set
             {
                 int index = Index(x, y, z);
+                if (index >= blocks.Length)
+                {
+                    if (value == Blocks.Air) return;
+                    int layers = Mathf.Min((y / LayerStep + 1) * LayerStep, Height);
+                    Array.Resize(ref blocks, layers * Layer);
+                    Array.Resize(ref looks, layers * Layer);
+                }
                 if (blocks[index] == Blocks.Carved) carved.Remove(index);
                 // Setting the same block again, to change its look, keeps what is inside.
                 if (blocks[index] != value)
@@ -36,13 +58,24 @@ namespace MinerBuilder
                     machines.Remove(index);
                     pipes.Remove(index);
                 }
+                if (Blocks.Get(blocks[index]).Opaque) opaque[y]--;
+                if (Blocks.Get(value).Opaque) opaque[y]++;
                 blocks[index] = value;
             }
         }
 
         /// <summary>The look picked for one block. See <see cref="BlockLooks"/> for what the number means.</summary>
-        public byte GetLook(int x, int y, int z) => looks[Index(x, y, z)];
-        public void SetLook(int x, int y, int z, byte look) => looks[Index(x, y, z)] = look;
+        public byte GetLook(int x, int y, int z)
+        {
+            int index = Index(x, y, z);
+            return index < looks.Length ? looks[index] : BlockLooks.Follow;
+        }
+
+        public void SetLook(int x, int y, int z, byte look)
+        {
+            int index = Index(x, y, z);
+            if (index < looks.Length) looks[index] = look;
+        }
 
         /// <summary>The voxels at a place, or null if it holds a plain block or air.</summary>
         public CarvedBlock GetCarved(int x, int y, int z) => carved.TryGetValue(Index(x, y, z), out CarvedBlock block) ? block : null;
@@ -66,7 +99,7 @@ namespace MinerBuilder
         {
             int index = Index(x, y, z);
             if (containers.TryGetValue(index, out Inventory container)) return container;
-            BlockType block = Blocks.Get(blocks[index]);
+            BlockType block = Blocks.Get(this[x, y, z]);
             if (block.Slots == 0) return null;
 
             if (block.IsMachine)
@@ -100,7 +133,7 @@ namespace MinerBuilder
         {
             int index = Index(x, y, z);
             if (pipes.TryGetValue(index, out Pipe pipe)) return pipe;
-            if (!Blocks.Get(blocks[index]).IsPipe) return null;
+            if (!Blocks.Get(this[x, y, z]).IsPipe) return null;
             pipe = new Pipe();
             pipes.Add(index, pipe);
             return pipe;

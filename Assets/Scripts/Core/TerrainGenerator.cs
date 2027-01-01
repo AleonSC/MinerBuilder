@@ -6,11 +6,17 @@ namespace MinerBuilder
     public abstract class TerrainGenerator
     {
         /// <summary>The terrain new worlds get. Worlds remember theirs, because only changed chunks are saved.</summary>
-        public const byte Latest = 3;
+        public const byte Latest = 2;
         /// <summary>The terrain of worlds from before they remembered it.</summary>
         public const byte Classic = 1;
-        /// <summary>Regions without lakes and rivers.</summary>
-        public const byte Dry = 2;
+
+        /// <summary>
+        /// Ground added below everything when worlds grew from 64 to 384 blocks tall. Old saves move up by this
+        /// much to fit, so changing it breaks them.
+        /// </summary>
+        public const int AddedDepth = 116;
+
+        const int IronLevel = AddedDepth + 20;
 
         readonly int seed;
 
@@ -20,7 +26,7 @@ namespace MinerBuilder
         }
 
         public static TerrainGenerator Create(byte terrain, int seed) =>
-            terrain == Classic ? (TerrainGenerator)new ClassicTerrain(seed) : new Landscape(seed, hasWater: terrain != Dry);
+            terrain == Classic ? (TerrainGenerator)new ClassicTerrain(seed) : new Landscape(seed);
 
         public abstract void Generate(Chunk chunk, Vector2Int coord);
 
@@ -28,10 +34,12 @@ namespace MinerBuilder
         protected ushort Underground(int x, int y, int z)
         {
             // Ore comes in 2x2x2 cells, with some blocks missing so veins look ragged.
-            if (Random01(x, y, z, 5) < 0.75f)
+            // Counted from the old bottom, so old worlds keep their ore where it was.
+            int oreY = y - AddedDepth;
+            if (Random01(x, oreY, z, 5) < 0.75f)
             {
-                float roll = Random01(x >> 1, y >> 1, z >> 1, 6);
-                if (roll < 0.02f && y < 20) return Blocks.IronOre;
+                float roll = Random01(x >> 1, oreY >> 1, z >> 1, 6);
+                if (roll < 0.02f && y < IronLevel) return Blocks.IronOre;
                 if (roll > 0.965f) return Blocks.CoalOre;
             }
             return Blocks.Stone;

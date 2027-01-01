@@ -41,6 +41,9 @@ namespace MinerBuilder
 
         public IReadOnlyList<ItemDrop> All => all;
 
+        /// <summary>Raised when something goes into the player's inventory.</summary>
+        public event System.Action PickedUp;
+
         internal ItemDrops(VoxelWorld world)
         {
             this.world = world;
@@ -69,6 +72,7 @@ namespace MinerBuilder
                 else if (Fly(drop, seconds, player))
                 {
                     drop.Stack.Voxels = inventory.AddVoxels(drop.Stack.Id, drop.Stack.Voxels);
+                    PickedUp?.Invoke();
                     if (drop.Stack.IsEmpty)
                     {
                         all.RemoveAt(i);

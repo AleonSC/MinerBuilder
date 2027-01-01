@@ -163,6 +163,7 @@ namespace MinerBuilder
             Ui.AddTextButton("Play", home.transform, new Vector2(0f, 90f), size, Ui.Accent, Play);
             Ui.AddTextButton("Controls", home.transform, new Vector2(0f, 0f), size, Ui.Control, () => Show(controls));
             Ui.AddTextButton("Quit game", home.transform, new Vector2(0f, -90f), size, Ui.Control, Quit);
+            Ui.AddVolume(home.transform, new Vector2(0f, -170f));
         }
 
         void BuildList()

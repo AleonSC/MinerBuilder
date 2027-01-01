@@ -10,9 +10,9 @@ namespace MinerBuilder
     /// </summary>
     public sealed class WorldState
     {
-        // Version 1 counted items in whole blocks instead of voxels. Version 3 added what lies on the ground
-        // and version 4 the terrain.
-        const byte Version = 4;
+        // Version 1 counted items in whole blocks instead of voxels. Version 3 added what lies on the ground.
+        // Version 4 moved everything up when worlds got taller and version 5 added the terrain.
+        const byte Version = 5;
 
         public int Seed;
         /// <summary>Which terrain the untouched parts are made with. See <see cref="TerrainGenerator.Create"/>.</summary>
@@ -62,12 +62,13 @@ namespace MinerBuilder
             byte version = reader.ReadByte();
             if (version < 1 || version > Version) throw new InvalidDataException($"Unknown world version {version}.");
 
+            Vector3 moved = version < 4 ? Vector3.up * TerrainGenerator.AddedDepth : Vector3.zero;
             var state = new WorldState
             {
                 Seed = reader.ReadInt32(),
-                Terrain = version < 4 ? TerrainGenerator.Classic : reader.ReadByte(),
+                Terrain = version < 5 ? TerrainGenerator.Classic : reader.ReadByte(),
                 HasPlayer = reader.ReadBoolean(),
-                Position = ReadPosition(reader),
+                Position = ReadPosition(reader) + moved,
                 Yaw = reader.ReadSingle(),
                 Pitch = reader.ReadSingle(),
                 SelectedSlot = reader.ReadInt32(),
@@ -100,7 +101,7 @@ namespace MinerBuilder
             for (int i = 0; i < dropCount; i++)
             {
                 ItemStack stack = ItemStack.Read(reader);
-                Vector3 position = ReadPosition(reader);
+                Vector3 position = ReadPosition(reader) + moved;
                 ItemStack loose = stack.TakeLooseBits();
                 if (!stack.IsEmpty) state.Drops.Add((stack, position));
                 if (!loose.IsEmpty) state.Drops.Add((loose, position));
