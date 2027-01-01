@@ -11,7 +11,8 @@ namespace MinerBuilder
     public sealed class WorldState
     {
         // Version 1 counted items in whole blocks instead of voxels. Version 3 added what lies on the ground.
-        const byte Version = 3;
+        // Version 4 moved everything up when worlds got taller.
+        const byte Version = 4;
 
         public int Seed;
         /// <summary>False until the player has been in the world.</summary>
@@ -58,11 +59,12 @@ namespace MinerBuilder
             byte version = reader.ReadByte();
             if (version < 1 || version > Version) throw new InvalidDataException($"Unknown world version {version}.");
 
+            Vector3 moved = version < 4 ? Vector3.up * TerrainGenerator.AddedDepth : Vector3.zero;
             var state = new WorldState
             {
                 Seed = reader.ReadInt32(),
                 HasPlayer = reader.ReadBoolean(),
-                Position = ReadPosition(reader),
+                Position = ReadPosition(reader) + moved,
                 Yaw = reader.ReadSingle(),
                 Pitch = reader.ReadSingle(),
                 SelectedSlot = reader.ReadInt32(),
@@ -92,7 +94,7 @@ namespace MinerBuilder
             for (int i = 0; i < dropCount; i++)
             {
                 ItemStack stack = ItemStack.Read(reader);
-                Vector3 position = ReadPosition(reader);
+                Vector3 position = ReadPosition(reader) + moved;
                 ItemStack loose = stack.TakeLooseBits();
                 if (!stack.IsEmpty) state.Drops.Add((stack, position));
                 if (!loose.IsEmpty) state.Drops.Add((loose, position));

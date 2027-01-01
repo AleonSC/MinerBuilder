@@ -76,43 +76,48 @@ namespace MinerBuilder
             int originX = coord.x * Chunk.Size;
             int originZ = coord.y * Chunk.Size;
 
-            for (int y = 0; y < Chunk.Height; y++)
-            for (int z = 0; z < Chunk.Size; z++)
-            for (int x = 0; x < Chunk.Size; x++)
+            for (int y = 0; y < chunk.Layers; y++)
             {
-                ushort id = chunk[x, y, z];
-                if (!Blocks.Get(id).Solid) continue;
-
-                int hidden = 0;
-                for (int d = 0; d < 6; d++)
+                // Most of the ground is packed solid. There only the blocks on the chunk's border can show.
+                bool packed = chunk.IsOpaque(y - 1) && chunk.IsOpaque(y) && chunk.IsOpaque(y + 1);
+                for (int z = 0; z < Chunk.Size; z++)
+                for (int x = 0; x < Chunk.Size; x++)
                 {
-                    Vector3Int dir = Directions[d];
-                    int nx = x + dir.x, ny = y + dir.y, nz = z + dir.z;
-                    bool inside = ((nx | nz) & ~Chunk.Mask) == 0 && ny >= 0 && ny < Chunk.Height;
-                    ushort neighbour = inside ? chunk[nx, ny, nz] : world.GetBlock(originX + nx, ny, originZ + nz);
-                    bool covered = neighbour == Blocks.Carved
-                        ? world.GetCarved(new Vector3Int(originX + nx, ny, originZ + nz)).CoversSide(d ^ 1)
-                        : Blocks.Get(neighbour).Opaque;
-                    if (covered) hidden |= 1 << d;
-                }
+                    if (packed && x == 1 && z > 0 && z < Chunk.Mask) x = Chunk.Mask;
+                    ushort id = chunk[x, y, z];
+                    if (!Blocks.Get(id).Solid) continue;
 
-                var offset = new Vector3(x, y, z);
-                if (id == Blocks.Carved)
-                {
-                    AddCarved(mesh, looks, null, chunk.GetCarved(x, y, z), offset, hidden);
-                    continue;
-                }
+                    int hidden = 0;
+                    for (int d = 0; d < 6; d++)
+                    {
+                        Vector3Int dir = Directions[d];
+                        int nx = x + dir.x, ny = y + dir.y, nz = z + dir.z;
+                        bool inside = ((nx | nz) & ~Chunk.Mask) == 0 && ny >= 0 && ny < Chunk.Height;
+                        ushort neighbour = inside ? chunk[nx, ny, nz] : world.GetBlock(originX + nx, ny, originZ + nz);
+                        bool covered = neighbour == Blocks.Carved
+                            ? world.GetCarved(new Vector3Int(originX + nx, ny, originZ + nz)).CoversSide(d ^ 1)
+                            : Blocks.Get(neighbour).Opaque;
+                        if (covered) hidden |= 1 << d;
+                    }
 
-                BlockLook look = looks.Resolve(id, chunk.GetLook(x, y, z));
-                if (Blocks.Get(id).IsPipe)
-                {
-                    AddCarved(mesh, looks, look, world.GetPipeFrame(new Vector3Int(originX + x, y, originZ + z)), offset, hidden);
-                    continue;
-                }
+                    var offset = new Vector3(x, y, z);
+                    if (id == Blocks.Carved)
+                    {
+                        AddCarved(mesh, looks, null, chunk.GetCarved(x, y, z), offset, hidden);
+                        continue;
+                    }
 
-                for (int d = 0; d < 6; d++)
-                    if ((hidden & (1 << d)) == 0)
-                        AddFace(mesh, d, offset + Corners[d][0], Vector2.one, UvRect(Tile(look, d), 0f, 0f, 1f, 1f));
+                    BlockLook look = looks.Resolve(id, chunk.GetLook(x, y, z));
+                    if (Blocks.Get(id).IsPipe)
+                    {
+                        AddCarved(mesh, looks, look, world.GetPipeFrame(new Vector3Int(originX + x, y, originZ + z)), offset, hidden);
+                        continue;
+                    }
+
+                    for (int d = 0; d < 6; d++)
+                        if ((hidden & (1 << d)) == 0)
+                            AddFace(mesh, d, offset + Corners[d][0], Vector2.one, UvRect(Tile(look, d), 0f, 0f, 1f, 1f));
+                }
             }
         }
 
