@@ -159,7 +159,7 @@ Worlds are 384 blocks tall: 128 to 150 blocks of ground down to bedrock, and ove
 - `Assets/Scripts/Core`: world data, terrain, meshing, collision, inventory, crafting, drops. No scene objects, covered by `Assets/Tests`.
 - `Assets/Scripts/Game`: the components in the scene (world, player, mining and placing, breaking effects, screens).
 - `Assets/Resources/Blocks`: one folder per built-in style, each with one 16x16 PNG per block texture.
-- `Assets/Resources/Items`: one 16x16 PNG per item that isn't a block.
+- `Assets/Resources/Items`: one 16x16 PNG per item that isn't a block, and `hand.png` for the player's arm.
 
 **Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG to every style folder with Read/Write enabled and compression off. Its bits are added by themselves.
 

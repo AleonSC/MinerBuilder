@@ -9,7 +9,7 @@ namespace MinerBuilder
         const int Stages = 12;
         const int MostChips = 300;
         const int ChipsWhenBroken = 28;
-        const float SecondsPerChip = 0.07f;
+        const int ChipsPerHit = 5;
         const float Gravity = 14f;
 
         struct Chip
@@ -23,6 +23,7 @@ namespace MinerBuilder
         [SerializeField] WorldView worldView;
         [SerializeField] PlayerController player;
         [SerializeField] BlockInteractor interactor;
+        [SerializeField] HeldItem heldItem;
         [SerializeField] Material crackMaterial;
 
         readonly List<Chip> chips = new List<Chip>();
@@ -33,7 +34,6 @@ namespace MinerBuilder
         LooseMesh chipMesh;
         Vector3Int crackedBlock;
         int crackStage;
-        float chipWait;
 
         void Start()
         {
@@ -46,11 +46,13 @@ namespace MinerBuilder
             crackRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             chipMesh = new LooseMesh("Chips", transform, worldView.BlockMaterial);
             interactor.BlockBroken += OnBlockBroken;
+            heldItem.Struck += OnStruck;
         }
 
         void OnDestroy()
         {
             interactor.BlockBroken -= OnBlockBroken;
+            heldItem.Struck -= OnStruck;
             Destroy(crackMesh);
             chipMesh.Destroy();
         }
@@ -61,7 +63,6 @@ namespace MinerBuilder
             float seconds = Mathf.Min(Time.deltaTime, 0.1f);
             bool mining = interactor.TryGetTarget(out VoxelHit hit) && interactor.MiningProgress > 0f;
             ShowCracks(mining ? Mathf.CeilToInt(interactor.MiningProgress * Stages) : 0, hit.Block);
-            if (mining) Scrape(hit, seconds);
             MoveChips(seconds);
         }
 
@@ -79,15 +80,15 @@ namespace MinerBuilder
             cracks.transform.localPosition = block;
         }
 
-        /// <summary>Throws a chip off the spot being mined every now and then.</summary>
-        void Scrape(VoxelHit hit, float seconds)
+        /// <summary>Throws chips off the spot being mined each time the held item hits it.</summary>
+        void OnStruck()
         {
-            chipWait -= seconds;
-            if (chipWait > 0f) return;
-            chipWait = SecondsPerChip;
+            if (!interactor.TryGetTarget(out VoxelHit hit) || interactor.MiningProgress <= 0f) return;
             Vector3 normal = hit.Normal;
             Vector3 spot = (hit.Voxel + Vector3.one * 0.5f + normal * 1.5f) / CarvedBlock.Size;
-            AddChip(spot, normal * 1.5f + new Vector3(Spread(), 1f + Spread(), Spread()), worldView.Looks.Resolve(hit.Id, hit.Look));
+            BlockLook look = worldView.Looks.Resolve(hit.Id, hit.Look);
+            for (int i = 0; i < ChipsPerHit; i++)
+                AddChip(spot, normal * 1.5f + new Vector3(Spread(), 1f + Spread(), Spread()), look);
         }
 
         void OnBlockBroken(VoxelHit hit)

@@ -162,6 +162,22 @@ namespace MinerBuilder
                 AddFace(mesh, d, middle + (Corners[d][0] - Vector3.one * 0.5f) * size, Vector2.one * size, uv);
         }
 
+        /// <summary>
+        /// Adds an arm that points up, in the space from 0 to 1. Its tile has the four sides next to each other in
+        /// the lower 12 rows, fist up. Above those are the front of the fist and the other end, from the left.
+        /// </summary>
+        public static void AddArm(MeshData mesh, int tile)
+        {
+            var size = new Vector3(0.2f, 1f, 0.2f);
+            Vector3 lowest = (Vector3.one - size) * 0.5f;
+            for (int d = 0; d < 6; d++)
+            {
+                bool end = Directions[d].y != 0;
+                Rect uv = end ? UvRect(tile, d * 0.25f, 0.75f, 0.25f, 0.25f) : UvRect(tile, (d - 2) * 0.25f, 0f, 0.25f, 0.75f);
+                AddFace(mesh, d, lowest + Vector3.Scale(Corners[d][0], size), new Vector2(size.x, end ? size.z : size.y), uv);
+            }
+        }
+
         /// <summary>Adds a cube with a block's look, given by its lowest corner.</summary>
         public static void AddCube(MeshData mesh, Vector3 corner, float size, BlockLook look)
         {
