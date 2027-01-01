@@ -5,8 +5,8 @@ namespace MinerBuilder
 {
     /// <summary>
     /// Old mines: a room, and passages branching off from there, held up by wooden frames. Some of the dead ends
-    /// have a chest. One kind has stairs up to the surface. The other is far below with solid rock all around it,
-    /// so the only way in is to dig.
+    /// have a chest. One kind has stairs up to the surface. The other is far below and has no stairs, so the way
+    /// in is to dig, or to find a cave that runs into it.
     /// </summary>
     public sealed class Mineshafts
     {
@@ -420,7 +420,7 @@ namespace MinerBuilder
             return high.x + 1 >= corner.x && low.x - 1 < corner.x + Chunk.Size && high.z + 1 >= corner.z && low.z - 1 < corner.z + Chunk.Size;
         }
 
-        /// <summary>Puts rock around a passage where it crosses a cave or lava.</summary>
+        /// <summary>Holds back lava with rock where a passage runs into it. Caves stay open.</summary>
         static void Seal(Chunk chunk, Vector3Int corner, in Passage passage)
         {
             var right = new Vector3Int(passage.Forward.z, 0, -passage.Forward.x);
@@ -430,7 +430,7 @@ namespace MinerBuilder
             for (int up = -1; up <= passage.Height; up++)
             {
                 Vector3Int at = passage.At(step) + right * side + Vector3Int.up * up - corner;
-                if (IsInside(at) && !Blocks.Get(chunk[at.x, at.y, at.z]).Solid) Set(chunk, at, Blocks.Stone);
+                if (IsInside(at) && chunk[at.x, at.y, at.z] == Blocks.Lava) Set(chunk, at, Blocks.Stone);
             }
         }
 

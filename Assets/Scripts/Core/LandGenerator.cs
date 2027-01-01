@@ -12,7 +12,7 @@ namespace MinerBuilder
         public const byte Regions = 2;
         /// <summary>The same land with caves, mineshafts and lava in it.</summary>
         public const byte HollowRegions = 3;
-        /// <summary>The same again with bigger mines, and some that can only be dug into.</summary>
+        /// <summary>The same again with bigger mines, and some far below without stairs.</summary>
         public const byte SprawlingMines = 4;
         /// <summary>What new worlds get. Worlds remember theirs, because only changed chunks are saved.</summary>
         public const byte Latest = SprawlingMines;

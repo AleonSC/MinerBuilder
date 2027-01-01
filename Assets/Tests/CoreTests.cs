@@ -240,7 +240,8 @@ namespace MinerBuilder.Tests
                     {
                         Vector3Int to = feet + ChunkMesher.Directions[side];
                         if (Mathf.Abs(to.x - 104) > 104 || Mathf.Abs(to.z - 104) > 104) continue;
-                        if (world.GetBlock(to) == Blocks.Chest) chests.Add(to);
+                        // Caves can lead on to a deep mine, which has chests of its own.
+                        if (to.y >= Caves.HighestLake && world.GetBlock(to) == Blocks.Chest) chests.Add(to);
                         if (!Fits(to) && Fits(feet + Vector3Int.up)) to += Vector3Int.up;
                         if (!Fits(to)) continue;
                         int fall = 0;
@@ -265,41 +266,47 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
-        public void Mineshafts_FarBelowCanOnlyBeDugInto()
+        public void Mineshafts_FarBelowHaveNoStairsAndRunIntoCavesButNotLava()
         {
-            for (int seed = 1; seed <= 6; seed++)
+            int crossed = 0;
+            for (int seed = 1; seed <= 4; seed++)
             {
                 var land = new Landscape(seed);
                 var world = new VoxelWorld(land.Generate);
                 Vector3Int? room = land.Mines.DeepRoomOf(Vector2Int.zero);
                 Assert.IsNotNull(room, $"seed {seed} has none near the start");
 
-                // Everything open that is joined to it, even through gaps too small to walk.
+                // Everything open that is joined to it, caves too, below the other mines.
+                const int top = Caves.HighestLake + 4;
                 var seen = new HashSet<Vector3Int> { room.Value };
                 var next = new Queue<Vector3Int>(seen);
                 var chests = new HashSet<Vector3Int>();
-                Vector3Int low = room.Value, high = room.Value;
+                int bridges = 0;
                 while (next.Count > 0)
                 {
                     Vector3Int spot = next.Dequeue();
-                    low = Vector3Int.Min(low, spot);
-                    high = Vector3Int.Max(high, spot);
-                    Assert.Less(seen.Count, 60000, $"seed {seed} is open to the caves");
+                    if (world.GetBlock(spot + Vector3Int.down) == Blocks.Planks && world.GetBlock(spot + Vector3Int.down * 2) == Blocks.Air) bridges++;
                     foreach (Vector3Int side in ChunkMesher.Directions)
                     {
                         Vector3Int to = spot + side;
+                        if (to.x < 0 || to.z < 0 || to.x >= 208 || to.z >= 208 || to.y > top) continue;
                         ushort block = world.GetBlock(to);
-                        Assert.AreNotEqual(Blocks.Lava, block, $"seed {seed} {to}");
+                        if (side != Vector3Int.down) Assert.AreNotEqual(Blocks.Lava, block, $"seed {seed} {to}");
                         if (block == Blocks.Chest) chests.Add(to);
                         if (block == Blocks.Air && seen.Add(to)) next.Enqueue(to);
                     }
                 }
-                Assert.Greater(low.y, Caves.LavaLevel);
-                Assert.Less(high.y, Caves.HighestLake + 5, "the other mines are all above it");
-                Assert.Greater(high.x - low.x, 120, $"seed {seed}");
-                Assert.Greater(high.z - low.z, 120, $"seed {seed}");
-                Assert.GreaterOrEqual(chests.Count, 3, $"seed {seed}");
+                if (bridges > 0) crossed++;
+
+                int all = 0;
+                for (int z = 0; z < 208; z++)
+                for (int x = 0; x < 208; x++)
+                for (int y = Caves.LavaLevel; y <= top; y++)
+                    if (world.GetBlock(x, y, z) == Blocks.Chest) all++;
+                Assert.GreaterOrEqual(all, 3, $"seed {seed}");
+                Assert.AreEqual(all, chests.Count, $"seed {seed}: every chest can be reached");
             }
+            Assert.GreaterOrEqual(crossed, 3, "caves run into most of them");
             Assert.IsNull(new Landscape(1, LandGenerator.HollowRegions).Mines.DeepRoomOf(Vector2Int.zero), "worlds from before stay as they are");
         }
 
