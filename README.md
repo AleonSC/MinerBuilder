@@ -43,15 +43,16 @@ Worlds from before regions or water keep their old terrain. Make a new world to 
 | What | Where |
 |---|---|
 | Caves | Everywhere below the ground. Some open at the surface or in the side of a cliff |
-| Mineshafts | Look for a plank roof on four posts. Stairs lead down to a room with passages. There is almost always one within 200 blocks of the start |
-| Chests | In some of the mines' dead ends, with coal ore, iron, planks and now and then an iron tool |
+| Mineshafts | Look for a plank roof on four posts. Stairs lead down to a maze of passages and halls on several floors, up to 200 blocks across. There is almost always an entrance within 220 blocks of the start |
+| Deep mines | Far below the others, with solid rock all around: no stairs and no cave leads there, so you have to dig. There is always one within 200 blocks of the start, at least 40 blocks down |
+| Chests | In some of the mines' dead ends, with coal ore, iron, planks and now and then an iron tool. Deep mines have more |
 | Lava | In lakes, more than 25 blocks below the lowest ground, and in every cave near bedrock |
 
 - It gets darker the deeper you go. Lava lights up the cave around it.
 - Lava burns anything you drop in it. It slows you down but doesn't hurt you, because there is no health yet. Hold Space to get out.
 - Dig next to lava and it runs in and down, like water. Where the two meet they turn to stone.
 
-Only new worlds have these. Older ones keep the ground they started with.
+Only new worlds have these. Older ones keep the ground they started with: those from before deep mines have smaller mines.
 
 ## Water
 
@@ -232,9 +233,9 @@ Worlds are 384 blocks tall: at least 120 blocks of ground down to bedrock, and a
 - `Assets/Resources/Animals`: one 64x64 PNG for each look of an animal.
 - `Assets/Resources/Sounds`: every sound as a WAV file.
 
-**Change the land:** each region in `Landscape.cs` has its low ground in `BaseHeight`, its water in `AddWater`, its cliffs in `AddCliffs`, `Inside` and `IsRock`, its surface in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `LandGenerator.Latest` instead. Worlds from before regions keep the one in `TerrainGenerator.cs` that way, and those from before caves get `Landscape` without them.
+**Change the land:** each region in `Landscape.cs` has its low ground in `BaseHeight`, its water in `AddWater`, its cliffs in `AddCliffs`, `Inside` and `IsRock`, its surface in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `LandGenerator.Latest` instead. Worlds from before regions keep the one in `TerrainGenerator.cs` that way, and those from before caves or deep mines get `Landscape` without them.
 
-**Change what is underground:** how wide tunnels are and how common lava lakes are is at the top of `Caves.cs` and in its `FindLakes`. `Mineshafts.cs` has the size of the mines at its top, their passages in `Branch` and what is in the chests in `AddChest`. `Landscape.CaveRoof` decides where caves may reach the surface. All of this changes existing worlds too, wherever nobody has built or mined.
+**Change what is underground:** how wide tunnels are and how common lava lakes are is at the top of `Caves.cs` and in its `FindLakes`. `Mineshafts.cs` has the size of the mines at its top, their passages in `Sprawl` and `TryAdd` and what is in the chests in `AddChest`. `Landscape.CaveRoof` decides where caves may reach the surface. All of this changes existing worlds too, wherever nobody has built or mined.
 
 **Change a sound:** replace its file. Files that only differ in the number at the end are variations, and the game picks one at random. Add another number for more variety.
 
