@@ -230,6 +230,8 @@ namespace MinerBuilder
                 worldView.World.Drops.Add(stack, broken.Block + new Vector3(0.5f, 0.3f, 0.5f) + side * 0.5f, side * 2f + Vector3.up * 2f);
             }
             Sounds.PlayAt($"{Blocks.Get(broken.Id).Sound}_break", broken.Block + Vector3.one * 0.5f);
+            // Water ran into the hole.
+            if (worldView.World.IsWater(broken.Block)) Sounds.PlayAt("water_swim", broken.Block + Vector3.one * 0.5f, 0.6f, 0.9f);
             Wear();
             BlockBroken?.Invoke(broken);
         }
@@ -340,7 +342,9 @@ namespace MinerBuilder
             Vector3Int spot = hit.Block + hit.Normal;
             if (held.Count == 0 || Blocks.Get(held.Id).IsItem || !Blocks.Get(worldView.World.GetBlock(spot)).IsOpen) return;
             if (VoxelPhysics.Overlaps(player.Body, spot, 1f)) return;
+            bool inWater = worldView.World.IsWater(spot);
             if (!worldView.World.SetBlock(spot, held.Id, placingLooks[held.Id])) return;
+            if (inWater) Sounds.PlayAt("water_splash", spot + Vector3.one * 0.5f, 0.5f, 1.2f);
             Sounds.PlayAt($"{Blocks.Get(held.Id).Sound}_place", spot + Vector3.one * 0.5f);
             Inventory.TakeVoxels(SelectedSlot, CarvedBlock.Volume);
             Swung?.Invoke();

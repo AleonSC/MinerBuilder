@@ -14,6 +14,7 @@ namespace MinerBuilder
         public float Age;
         /// <summary>Seconds until it can be picked up.</summary>
         public float Wait;
+        internal bool Wet;
 
         public Bounds Box => new Bounds(Position + Vector3.up * (ItemDrops.Size / 2f), Vector3.one * ItemDrops.Size);
     }
@@ -29,6 +30,7 @@ namespace MinerBuilder
         public const float ActiveDistance = 40f;
         const float Gravity = 20f;
         const float FloatSpeed = 4f;
+        const float SplashSpeed = 2f;
         const float ReachDistance = 1.3f;
         const float FlySpeed = 9f;
         const float JoinDistance = 0.8f;
@@ -43,6 +45,8 @@ namespace MinerBuilder
 
         /// <summary>Raised when something goes into the player's inventory.</summary>
         public event System.Action PickedUp;
+        /// <summary>Raised with its position when something falls into water.</summary>
+        public event System.Action<Vector3> Splashed;
 
         internal ItemDrops(VoxelWorld world)
         {
@@ -111,6 +115,9 @@ namespace MinerBuilder
             }
 
             float wet = VoxelPhysics.WaterDepth(world, box) / Size;
+            bool splashes = wet > 0f && !drop.Wet && drop.Velocity.y < -SplashSpeed;
+            drop.Wet = wet > 0f;
+            if (splashes) Splashed?.Invoke(drop.Position);
             if (wet > 0f)
             {
                 // It comes up and then lies half in the water.

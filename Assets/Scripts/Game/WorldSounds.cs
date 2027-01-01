@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace MinerBuilder
 {
-    /// <summary>The sounds that go with being in the world: footsteps, pickups, running machines, wind, birds and caves.</summary>
+    /// <summary>The sounds that go with being in the world: footsteps, splashes, pickups, running machines, wind, birds and caves.</summary>
     public sealed class WorldSounds : MonoBehaviour
     {
         const float StepLength = 2.1f;
@@ -25,6 +25,7 @@ namespace MinerBuilder
 
         // One for each kind of machine. It sits at the nearest one that is running.
         readonly Dictionary<ushort, MachineLoop> machineLoops = new Dictionary<ushort, MachineLoop>();
+        readonly WaterSounds water = new WaterSounds();
         AudioSource wind, cave;
         Vector3 lastSpot;
         float walked;
@@ -44,12 +45,14 @@ namespace MinerBuilder
             nextBird = Random.Range(4f, 12f);
             player.Landed += OnLanded;
             worldView.World.Drops.PickedUp += OnPickedUp;
+            worldView.World.Drops.Splashed += OnSplashed;
         }
 
         void OnDestroy()
         {
             player.Landed -= OnLanded;
             worldView.World.Drops.PickedUp -= OnPickedUp;
+            worldView.World.Drops.Splashed -= OnSplashed;
             AudioListener.pause = false;
         }
 
@@ -66,8 +69,14 @@ namespace MinerBuilder
         {
             Vector3 moved = player.transform.position - lastSpot;
             lastSpot = player.transform.position;
+            Bounds body = player.Body;
+            float depth = VoxelPhysics.WaterDepth(worldView.World, body);
+            string sound = water.Next(moved, depth, body.size.y, Time.deltaTime, out float volume, out float pitch);
+            if (sound != null) Sounds.Play(sound, volume, pitch);
+
             moved.y = 0f;
-            if (!player.Grounded) return;
+            // In water the splashing takes the place of the steps.
+            if (!player.Grounded || depth > 0f) return;
             // The first step comes soon after setting off.
             walked = moved == Vector3.zero ? StepLength * 0.6f : walked + moved.magnitude;
             if (walked < StepLength) return;
@@ -94,6 +103,8 @@ namespace MinerBuilder
         }
 
         void OnPickedUp() => Sounds.Play("pickup");
+
+        void OnSplashed(Vector3 position) => Sounds.PlayAt("water_splash", position, 0.35f, 1.5f);
 
         void RunMachines()
         {

@@ -220,6 +220,44 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
+        public void Water_SoundsWhenFallenIntoSwumInAndLeft()
+        {
+            const float dt = 0.02f, body = 1.8f;
+            var sounds = new WaterSounds();
+            string Move(float x, float y, float depth, out float volume) => sounds.Next(new Vector3(x, y, 0f) * dt, depth, body, dt, out volume, out _);
+
+            Assert.IsNull(Move(0f, 0f, 1.8f, out _), "no splash for a world that opens under water");
+            Assert.AreEqual("water_out", Move(0f, 8f, 0f, out _));
+            Assert.IsNull(Move(4f, 0f, 0f, out _));
+            Assert.AreEqual("water_splash", Move(0f, -5f, 0.1f, out float small));
+            Assert.IsNull(Move(0f, -5f, 0.2f, out _), "only once");
+            Assert.IsNull(Move(0f, 5f, 0f, out _), "only the feet were wet");
+            Assert.AreEqual("water_splash", Move(0f, -20f, 0.4f, out float big));
+            Assert.Greater(big, small);
+
+            int strokes = 0;
+            for (int i = 0; i < 250; i++) if (Move(3f, 0f, 0.9f, out _) == "water_swim") strokes++;
+            Assert.That(strokes, Is.InRange(6, 7), "15 blocks");
+            for (int i = 0; i < 250; i++) Assert.IsNull(Move(0f, i % 2 * 2f - 1f, 0.9f, out _), "floating is silent");
+
+            Move(0f, 8f, 0f, out _);
+            Assert.IsNull(Move(4f, -1f, 0.1f, out _), "walking in from a beach");
+        }
+
+        [Test]
+        public void Drops_SplashOnceWhenTheyFallIn()
+        {
+            VoxelWorld world = PoolWorld();
+            int splashes = 0;
+            world.Drops.Splashed += position => splashes++;
+            var far = new Bounds(new Vector3(20f, 12f, 4f), Vector3.one);
+            world.Drops.Add(new ItemStack(Blocks.Sand, 1), new Vector3(4.5f, 12f, 4.5f), Vector3.zero);
+            world.Drops.Add(new ItemStack(Blocks.Log, 1), new Vector3(12.5f, 12f, 4.5f), Vector3.zero);
+            for (int i = 0; i < 400; i++) world.Drops.Tick(0.02f, far, new Inventory(1));
+            Assert.AreEqual(1, splashes);
+        }
+
+        [Test]
         public void Mesher_DrawsWaterOnlyWhereItIsOpen()
         {
             VoxelWorld world = PoolWorld();
@@ -1428,7 +1466,7 @@ namespace MinerBuilder.Tests
                 if (block.IsMachine) Assert.Contains($"{block.Name.ToLowerInvariant()}_loop", names.ToList());
             }
             foreach (string name in new[] { "chisel", "pickup", "throw", "tool_break", "click", "slot", "craft", "chest_open", "chest_close",
-                "pipe_switch", "wind_loop", "cave_loop", "bird" }) Assert.Contains(name, names.ToList());
+                "pipe_switch", "wind_loop", "cave_loop", "bird", "water_splash", "water_swim", "water_out" }) Assert.Contains(name, names.ToList());
         }
 
         [Test]

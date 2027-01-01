@@ -165,7 +165,7 @@ Your looks are saved as PNGs in `Looks/<block name>` inside Unity's [persistent 
 
 ## Sounds
 
-Steps, mining and placing sound like the material: stone, wood, soil, sand, leaves or metal. Machines can be heard from up to 24 blocks away. There is wind and birdsong outside, and dripping deep underground.
+Steps, mining and placing sound like the material: stone, wood, soil, sand, leaves or metal. Machines can be heard from up to 24 blocks away. Water splashes when you or anything you throw falls in, and when you swim, wade or climb out. There is wind and birdsong outside, and dripping deep underground.
 
 The volume slider is in the main menu and the pause menu.
 
