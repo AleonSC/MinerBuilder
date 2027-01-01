@@ -3,7 +3,7 @@ using UnityEngine.Rendering;
 
 namespace MinerBuilder
 {
-    /// <summary>One mesh, rebuilt every frame, for small things that move around the player.</summary>
+    /// <summary>One mesh, rebuilt as often as needed, for small things around the player.</summary>
     public sealed class LooseMesh
     {
         readonly Mesh mesh;
@@ -14,14 +14,16 @@ namespace MinerBuilder
         public MeshData Data { get; } = new MeshData();
         public Vector3Int Origin { get; private set; }
 
-        public LooseMesh(string label, Transform parent, Material material)
+        public LooseMesh(string label, Transform parent, Material material, bool shadows = true)
         {
             mesh = new Mesh { name = label, indexFormat = IndexFormat.UInt32 };
             var owner = new GameObject(label);
             view = owner.transform;
             view.SetParent(parent, false);
             owner.AddComponent<MeshFilter>().sharedMesh = mesh;
-            owner.AddComponent<MeshRenderer>().sharedMaterial = material;
+            var renderer = owner.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            if (!shadows) renderer.shadowCastingMode = ShadowCastingMode.Off;
         }
 
         /// <summary>Starts over. Far from the world's middle floats get too coarse, so it measures from nearby.</summary>

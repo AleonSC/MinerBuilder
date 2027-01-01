@@ -43,10 +43,7 @@ namespace MinerBuilder
                 : Blocks.Get(held.Id).Uses > 0 ? $"{Blocks.Get(held.Id).Name}, {held.UsesLeft} uses left"
                 : Blocks.Get(held.Id).IsBits ? $"{held.Count:N0} {Blocks.Get(held.Id).Name}"
                 : Blocks.Get(held.Id).Name;
-            hint.text = interactor.Chiselling || interactor.PlacingBits
-                ? $"{(interactor.Chiselling ? "Left click cuts" : "Right click places")} bits, {interactor.ChiselSize} wide   R to change size"
-                : interactor.Hint;
-
+            hint.text = interactor.Hint;
             problem.text = saver.Problem;
         }
 

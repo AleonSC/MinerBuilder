@@ -196,60 +196,82 @@ namespace MinerBuilder
             StoreCarved(p, carved);
         }
 
-        // Voxel positions count voxels, so block x starts at voxel x * 16. A cube of voxels has to
-        // stay inside one block, which it does when its corner is a multiple of its size.
+        // Voxel positions count voxels, so block x starts at voxel x * 16.
 
         public static Vector3Int BlockOfVoxel(Vector3Int voxel) =>
             new Vector3Int(voxel.x >> CarvedBlock.Bits, voxel.y >> CarvedBlock.Bits, voxel.z >> CarvedBlock.Bits);
 
-        /// <summary>Adds up the voxels of each kind in a cube.</summary>
-        public void CountVoxels(Vector3Int corner, int size, Dictionary<ushort, int> counts)
+        /// <summary>The kind of one voxel. Blocks that aren't carved count as full, whatever their shape.</summary>
+        public ushort GetVoxel(Vector3Int voxel)
         {
-            Vector3Int block = BlockOfVoxel(corner);
+            Vector3Int block = BlockOfVoxel(voxel);
+            ushort id = GetBlock(block);
+            return id != Blocks.Carved ? id
+                : GetCarved(block).GetBlock(voxel.x & CarvedBlock.Mask, voxel.y & CarvedBlock.Mask, voxel.z & CarvedBlock.Mask);
+        }
+
+        /// <summary>Adds up the voxels of each kind in a block.</summary>
+        public void CountVoxels(Vector3Int block, Dictionary<ushort, int> counts)
+        {
             CarvedBlock carved = GetCarved(block);
             if (carved == null)
             {
                 ushort id = GetBlock(block);
-                if (id != Blocks.Air) AddTo(counts, id, size * size * size);
+                if (id != Blocks.Air) AddTo(counts, id, CarvedBlock.Volume);
                 return;
             }
 
-            Vector3Int from = corner - block * CarvedBlock.Size;
-            for (int y = from.y; y < from.y + size; y++)
-            for (int z = from.z; z < from.z + size; z++)
-            for (int x = from.x; x < from.x + size; x++)
+            for (int y = 0; y < CarvedBlock.Size; y++)
+            for (int z = 0; z < CarvedBlock.Size; z++)
+            for (int x = 0; x < CarvedBlock.Size; x++)
                 if (carved.IsSolid(x, y, z)) AddTo(counts, carved.GetBlock(x, y, z), 1);
         }
 
-        /// <summary>Empties a cube of voxels. Does nothing to a block that can't be chiselled.</summary>
-        public void RemoveVoxels(Vector3Int corner, int size)
+        /// <summary>
+        /// Cuts out voxels and adds up what they were. Skips whatever can't be chiselled. Returns how many
+        /// blocks it changed.
+        /// </summary>
+        public int RemoveVoxels(IReadOnlyList<Vector3Int> voxels, Dictionary<ushort, int> counts)
         {
-            Vector3Int block = BlockOfVoxel(corner);
-            if (block.y < 0 || block.y >= Chunk.Height || !Blocks.Get(GetBlock(block)).CanChisel) return;
-            CarvedBlock carved = Carve(block);
-            Vector3Int from = corner - block * CarvedBlock.Size;
-            for (int y = from.y; y < from.y + size; y++)
-            for (int z = from.z; z < from.z + size; z++)
-            for (int x = from.x; x < from.x + size; x++)
+            var changed = new Dictionary<Vector3Int, CarvedBlock>();
+            foreach (Vector3Int voxel in voxels)
+            {
+                ushort id = GetVoxel(voxel);
+                if (Blocks.Get(id).Bits == Blocks.Air) continue;
+                CarvedBlock carved = Change(changed, BlockOfVoxel(voxel));
+                int x = voxel.x & CarvedBlock.Mask, y = voxel.y & CarvedBlock.Mask, z = voxel.z & CarvedBlock.Mask;
+                if (!carved.IsSolid(x, y, z)) continue;
                 carved.Set(x, y, z, Blocks.Air);
-            StoreCarved(block, carved);
+                AddTo(counts, id, 1);
+            }
+            foreach (KeyValuePair<Vector3Int, CarvedBlock> block in changed) StoreCarved(block.Key, block.Value);
+            return changed.Count;
         }
 
-        /// <summary>Fills the empty voxels in a cube, using up to <paramref name="most"/>. Returns how many it used.</summary>
-        public int AddVoxels(Vector3Int corner, int size, ushort id, byte look, int most)
+        /// <summary>Fills those voxels that are empty, using up to <paramref name="most"/>. Returns how many it used.</summary>
+        public int AddVoxels(IReadOnlyList<Vector3Int> voxels, ushort id, byte look, int most)
         {
-            Vector3Int block = BlockOfVoxel(corner);
-            if (block.y < 0 || block.y >= Chunk.Height) return 0;
-            if (!Blocks.Get(id).CanChisel || !Blocks.Get(GetBlock(block)).CanChisel) return 0;
-            CarvedBlock carved = Carve(block);
-            Vector3Int from = corner - block * CarvedBlock.Size;
+            if (!Blocks.Get(id).CanChisel) return 0;
+            var changed = new Dictionary<Vector3Int, CarvedBlock>();
             int used = 0;
-            for (int y = from.y; y < from.y + size; y++)
-            for (int z = from.z; z < from.z + size; z++)
-            for (int x = from.x; x < from.x + size; x++)
-                if (used < most && !carved.IsSolid(x, y, z) && carved.Set(x, y, z, id, look)) used++;
-            if (used > 0) StoreCarved(block, carved);
+            foreach (Vector3Int voxel in voxels)
+            {
+                if (used == most) break;
+                Vector3Int block = BlockOfVoxel(voxel);
+                if (block.y < 0 || block.y >= Chunk.Height || GetVoxel(voxel) != Blocks.Air) continue;
+                CarvedBlock carved = Change(changed, block);
+                int x = voxel.x & CarvedBlock.Mask, y = voxel.y & CarvedBlock.Mask, z = voxel.z & CarvedBlock.Mask;
+                if (!carved.IsSolid(x, y, z) && carved.Set(x, y, z, id, look)) used++;
+            }
+            foreach (KeyValuePair<Vector3Int, CarvedBlock> block in changed) StoreCarved(block.Key, block.Value);
             return used;
+        }
+
+        /// <summary>The voxels of a block that is being changed. A whole block or air gets carved the first time.</summary>
+        CarvedBlock Change(Dictionary<Vector3Int, CarvedBlock> changed, Vector3Int block)
+        {
+            if (!changed.TryGetValue(block, out CarvedBlock carved)) changed.Add(block, carved = Carve(block));
+            return carved;
         }
 
         CarvedBlock Carve(Vector3Int p) => GetCarved(p) ?? new CarvedBlock(GetBlock(p), GetLook(p));

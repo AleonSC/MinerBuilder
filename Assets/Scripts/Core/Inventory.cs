@@ -188,11 +188,11 @@ namespace MinerBuilder
             Changed?.Invoke();
         }
 
-        /// <summary>Wears a tool down by one use. It is gone after the last one.</summary>
-        public void Wear(int slot)
+        /// <summary>Wears a tool down. It is gone after the last use.</summary>
+        public void Wear(int slot, int times = 1)
         {
             int uses = Blocks.Get(slots[slot].Id).Uses;
-            if (uses > 0) TakeVoxels(slot, Math.Min(CarvedBlock.Volume / uses, slots[slot].Voxels));
+            if (uses > 0) TakeVoxels(slot, Math.Min(CarvedBlock.Volume / uses * times, slots[slot].Voxels));
         }
 
         /// <summary>Takes voxels from a slot, or nothing at all if it holds fewer.</summary>

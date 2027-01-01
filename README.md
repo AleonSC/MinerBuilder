@@ -12,7 +12,7 @@ Open the folder in Unity Hub, open `Assets/Scenes/Game.unity`, press Play.
 | 1-9 or scroll | Pick a hotbar slot |
 | E | Inventory and crafting |
 | Q | Throw one of what you hold |
-| R | Change how many bits you cut or place at once |
+| R | Choose which bits you cut or place at once |
 | F | Change how blocks look |
 | Esc | Pause, save and switch worlds |
 
@@ -57,7 +57,7 @@ Click a recipe on the right to lay it out, then click the result. Shift + click 
 | Pickaxe | Stone, ores, machines, pipes |
 | Axe | Wood, leaves, chests |
 | Shovel | Dirt, grass, sand |
-| Chisel | Cutting bits. Stone lasts 512 cuts, iron 2,048 and cuts faster |
+| Chisel | Cutting bits. Stone lasts 512 uses, iron 2,048 and cuts faster. A cut takes one use for each block it reaches |
 
 | Material | Speed | Uses |
 |---|---|---|
@@ -74,9 +74,22 @@ Every block is made of 16x16x16 voxels, called bits, one per texture pixel. Ther
 - **Cut one:** hold a chisel and left-click any normal block. The bits go into your inventory.
 - **Build one:** hold bits and right-click anywhere. They don't need a chisel or a block that is already cut.
 
-Press R to work on cubes 1, 2, 4, 8 or 16 bits wide. 16 is a whole block: it cuts one into 4,096 bits, or turns 4,096 bits back into a normal block.
+Press R while holding a chisel or bits to choose a mode. The outline shows what it will cut or fill.
+
+| Mode | Cuts or fills |
+|---|---|
+| Cube | A cube around the crosshair |
+| Aligned Cube | A cube on a fixed grid. 16 is a whole block: 4,096 bits |
+| Line | Straight on to the block's edge |
+| Plane | A full layer of the block |
+| Connected Plane | The part of a layer that is joined up and one material, or open space |
+| Extrude | The open surface you point at: pushed in by a chisel, built out by bits |
+| Sphere | A round hole or a dome |
+| Drawn Box, Line, Wall | Hold the button, drag and let go. Up to 4 blocks long. The other button cancels |
+| Replace | Hold bits and click to swap them for one material in the block |
 
 - Mining a chiselled block drops its bits.
+- Drags can go up into the open air.
 - Chests, machines, pipes, crafting tables and bedrock can't be chiselled.
 - You walk up anything half a block high or lower without jumping.
 

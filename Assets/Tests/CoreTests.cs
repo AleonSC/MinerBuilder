@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -389,8 +390,158 @@ namespace MinerBuilder.Tests
         static int Total(VoxelWorld world, Vector3Int block, ushort id)
         {
             var counts = new Dictionary<ushort, int>();
-            world.CountVoxels(block * CarvedBlock.Size, CarvedBlock.Size, counts);
+            world.CountVoxels(block, counts);
             return counts.TryGetValue(id, out int total) ? total : 0;
+        }
+
+        static List<Vector3Int> Select(VoxelWorld world, ChiselShape shape, int size, Vector3Int target, Vector3Int inward, Vector3Int end = default)
+        {
+            var found = new List<Vector3Int>();
+            ChiselMode.Find(shape, size).Select(world, target, inward, end, found);
+            CollectionAssert.AllItemsAreUnique(found);
+            return found;
+        }
+
+        // A stone block in open air, with its lowest voxel at the corner.
+        static VoxelWorld StoneInAir(out Vector3Int block, out Vector3Int corner)
+        {
+            VoxelWorld world = FlatWorld();
+            block = new Vector3Int(-2, 30, 5);
+            corner = block * CarvedBlock.Size;
+            world.SetBlock(block, Blocks.Stone);
+            return world;
+        }
+
+        [Test]
+        public void Modes_HaveTheRightSizes()
+        {
+            VoxelWorld world = StoneInAir(out _, out Vector3Int corner);
+            Vector3Int top = corner + new Vector3Int(7, 15, 9), above = top + Vector3Int.up;
+            void Check(ChiselShape shape, int size, int cut, int filled)
+            {
+                Assert.AreEqual(cut, Select(world, shape, size, top, Vector3Int.down).Count, $"cut {shape} {size}");
+                Assert.AreEqual(filled, Select(world, shape, size, above, Vector3Int.up).Count, $"fill {shape} {size}");
+            }
+            foreach (int n in new[] { 1, 2, 4, 8 })
+            {
+                Check(ChiselShape.Cube, n, n * n * n, n * n * n);
+                Check(ChiselShape.Line, n, n * n * 16, n * n * 16);
+                Check(ChiselShape.Plane, n, 256 * n, 256 * n);
+                Check(ChiselShape.ConnectedPlane, n, 256 * n, 256 * n);
+                Check(ChiselShape.Extrude, n, 256 * n, 256 * n);
+            }
+            foreach (int n in new[] { 2, 4, 8, 16 }) Check(ChiselShape.AlignedCube, n, n * n * n, n * n * n);
+            Check(ChiselShape.Sphere, 4, 32, 32);
+            Assert.AreEqual(ChiselMode.All.Count, ChiselMode.All.Select(mode => mode.Name).Distinct().Count());
+            Assert.IsNotNull(ChiselMode.Default);
+        }
+
+        [Test]
+        public void Modes_StartAtTheFaceThatWasHit()
+        {
+            VoxelWorld world = StoneInAir(out _, out Vector3Int corner);
+            Vector3Int side = corner + new Vector3Int(0, 8, 8);
+            foreach (ChiselShape shape in new[] { ChiselShape.Cube, ChiselShape.Line, ChiselShape.Plane })
+            {
+                List<Vector3Int> cut = Select(world, shape, 4, side, Vector3Int.right);
+                Assert.AreEqual(corner.x, cut.Min(voxel => voxel.x), $"{shape}");
+                Assert.IsTrue(cut.All(voxel => world.GetVoxel(voxel) == Blocks.Stone), $"{shape} cuts only stone");
+                List<Vector3Int> filled = Select(world, shape, 4, side + Vector3Int.left, Vector3Int.left);
+                Assert.AreEqual(corner.x - 1, filled.Max(voxel => voxel.x), $"{shape}");
+            }
+            List<Vector3Int> ball = Select(world, ChiselShape.Sphere, 8, side, Vector3Int.right);
+            Assert.AreEqual(ball.Count / 2, ball.Count(voxel => world.GetVoxel(voxel) == Blocks.Stone), "half of a ball is inside");
+        }
+
+        [Test]
+        public void Modes_StopAtWhatIsInTheWay()
+        {
+            VoxelWorld world = StoneInAir(out Vector3Int block, out Vector3Int corner);
+            world.RemoveCube(corner, 16);
+            world.AddCube(corner, 1, Blocks.Stone, 0, 1);
+            world.AddCube(corner + new Vector3Int(0, 10, 0), 1, Blocks.Sand, 0, 1);
+            Assert.AreEqual(9, Select(world, ChiselShape.Line, 1, corner + Vector3Int.up, Vector3Int.up).Count, "a line stops at the sand");
+            Assert.AreEqual(16, Select(world, ChiselShape.Line, 1, corner, Vector3Int.up).Count, "a cut goes on to the edge");
+
+            // Planes stay in their block, even close to its far side.
+            Assert.AreEqual(256 * 3, Select(world, ChiselShape.Plane, 8, corner + new Vector3Int(5, 13, 5), Vector3Int.up).Count);
+        }
+
+        [Test]
+        public void Modes_TellConnectedPartsApart()
+        {
+            VoxelWorld world = StoneInAir(out Vector3Int block, out Vector3Int corner);
+            // A sand wall two voxels thick splits the top layer, and a stone stub stands on one half.
+            world.RemoveVoxels(Select(world, ChiselShape.DrawnBox, 0, corner + new Vector3Int(6, 15, 0), Vector3Int.down, corner + new Vector3Int(7, 15, 15)), new Dictionary<ushort, int>());
+            world.AddCube(corner, 16, Blocks.Sand, 0, 9999);
+            world.AddCube(corner + new Vector3Int(0, 16, 0), 4, Blocks.Stone, 0, 9999);
+
+            Vector3Int left = corner + new Vector3Int(5, 15, 8);
+            Assert.AreEqual(6 * 16, Select(world, ChiselShape.ConnectedPlane, 1, left, Vector3Int.down).Count, "up to the sand, under the stub too");
+            Assert.AreEqual(6 * 16 - 16, Select(world, ChiselShape.Extrude, 1, left, Vector3Int.down).Count, "only the open surface");
+            Assert.AreEqual(2 * (6 * 16 - 16), Select(world, ChiselShape.Extrude, 2, left + Vector3Int.up, Vector3Int.up).Count, "builds on that surface");
+            Assert.AreEqual(256 - 16, Select(world, ChiselShape.ConnectedPlane, 1, left + Vector3Int.up, Vector3Int.up).Count, "fills all the open space around the stub");
+            Assert.AreEqual(2 * 16, Select(world, ChiselShape.ConnectedPlane, 8, corner + new Vector3Int(6, 15, 3), Vector3Int.down).Count, "sand is only one deep");
+            Assert.AreEqual(2 * 16, Select(world, ChiselShape.Replace, 0, corner + new Vector3Int(6, 15, 3), Vector3Int.down).Count);
+        }
+
+        [Test]
+        public void Modes_DrawBetweenTwoPoints()
+        {
+            VoxelWorld world = FlatWorld();
+            Vector3Int from = new Vector3Int(-5, 500, 3), to = from + new Vector3Int(-9, 4, 2);
+            Assert.AreEqual(10 * 5 * 3, Select(world, ChiselShape.DrawnBox, 0, from, Vector3Int.up, to).Count);
+
+            List<Vector3Int> line = Select(world, ChiselShape.DrawnLine, 0, from, Vector3Int.up, to);
+            Assert.AreEqual(10, line.Count);
+            Assert.AreEqual(from, line[0]);
+            Assert.AreEqual(to, line[9]);
+            for (int i = 1; i < line.Count; i++) Assert.LessOrEqual((line[i] - line[i - 1]).sqrMagnitude, 3, "no gaps");
+            Assert.AreEqual(1, Select(world, ChiselShape.DrawnLine, 0, from, Vector3Int.up, from).Count);
+
+            // Starting on the ground makes an upright wall, on the side of something a flat one.
+            Assert.AreEqual(12 * 3 * 5, Select(world, ChiselShape.DrawnWall, 3, from, Vector3Int.up, from + new Vector3Int(9, 4, 0)).Count);
+            Assert.AreEqual(12 * 3 * 2, Select(world, ChiselShape.DrawnWall, 3, from, Vector3Int.forward, from + new Vector3Int(9, 0, 1)).Count);
+            Assert.AreEqual(ChiselMode.MaxDrawn, Select(world, ChiselShape.DrawnLine, 0, from, Vector3Int.up, from + Vector3Int.right * 999).Count, "a longest length");
+        }
+
+        [Test]
+        public void Chiselling_CrossesBlocksButLeavesChestsAlone()
+        {
+            VoxelWorld world = StoneInAir(out Vector3Int block, out Vector3Int corner);
+            world.SetBlock(block + Vector3Int.right, Blocks.Dirt);
+            world.SetBlock(block + Vector3Int.up, Blocks.Chest);
+            List<Vector3Int> ball = Select(world, ChiselShape.Sphere, 16, corner + new Vector3Int(15, 15, 0), Vector3Int.forward);
+            var counts = new Dictionary<ushort, int>();
+            Assert.AreEqual(2, world.RemoveVoxels(ball, counts), "two blocks were cut");
+            Assert.AreEqual(Blocks.Chest, world.GetBlock(block + Vector3Int.up));
+            CollectionAssert.AreEquivalent(new[] { Blocks.Stone, Blocks.Dirt }, counts.Keys);
+            Assert.AreEqual(CarvedBlock.Volume - counts[Blocks.Stone], Total(world, block, Blocks.Stone));
+
+            world.SetBlock(Vector3Int.zero, Blocks.Bedrock);
+            Assert.AreEqual(0, world.RemoveVoxels(new[] { new Vector3Int(0, -5, 0), new Vector3Int(0, 0, 0) }, counts), "bedrock and below");
+            Assert.AreEqual(0, world.AddVoxels(new[] { new Vector3Int(0, Chunk.Height * 16, 0) }, Blocks.Stone, 0, 9), "above the world");
+        }
+
+        [Test]
+        public void Outline_FollowsTheShape()
+        {
+            int Bars(params Vector3Int[] voxels)
+            {
+                var mesh = new MeshData();
+                VoxelOutline.Add(mesh, voxels.ToList(), Vector3Int.zero, 0.01f);
+                return mesh.Vertices.Count / 24;
+            }
+            Assert.AreEqual(0, Bars());
+            Assert.AreEqual(12, Bars(Vector3Int.zero));
+            Assert.AreEqual(12, Bars(Vector3Int.zero, Vector3Int.right), "one box");
+            Assert.AreEqual(18, Bars(Vector3Int.zero, Vector3Int.right, Vector3Int.up), "an L has 18 edges");
+            Assert.AreEqual(24, Bars(Vector3Int.zero, Vector3Int.right * 2), "two cubes");
+
+            var box = new MeshData();
+            VoxelOutline.Add(box, new List<Vector3Int> { new Vector3Int(16, 32, -16) }, new Vector3Int(1, 2, 0), 0f);
+            Assert.AreEqual(new Vector3(0f, 0f, -1f), box.Vertices.Aggregate(Vector3.Min));
+            Assert.AreEqual(new Vector3(0.0625f, 0.0625f, -0.9375f), box.Vertices.Aggregate(Vector3.Max));
         }
 
         [Test]
@@ -401,19 +552,19 @@ namespace MinerBuilder.Tests
             world.SetBlock(spot, Blocks.Log, 4);
             Vector3Int corner = spot * CarvedBlock.Size;
 
-            world.RemoveVoxels(corner + new Vector3Int(8, 8, 0), 8);
+            world.RemoveCube(corner + new Vector3Int(8, 8, 0), 8);
             Assert.AreEqual(Blocks.Carved, world.GetBlock(spot));
             Assert.AreEqual(CarvedBlock.Volume - 512, Total(world, spot, Blocks.Log));
 
-            Assert.AreEqual(100, world.AddVoxels(corner, 16, Blocks.Log, 4, 100), "no more than it was given");
-            Assert.AreEqual(412, world.AddVoxels(corner, 16, Blocks.Log, 4, 9999), "only the holes");
+            Assert.AreEqual(100, world.AddCube(corner, 16, Blocks.Log, 4, 100), "no more than it was given");
+            Assert.AreEqual(412, world.AddCube(corner, 16, Blocks.Log, 4, 9999), "only the holes");
             Assert.AreEqual(Blocks.Log, world.GetBlock(spot), "a full block is a plain block again");
             Assert.AreEqual(4, world.GetLook(spot));
             Assert.IsNull(world.GetCarved(spot));
 
-            world.RemoveVoxels(corner, 16);
+            world.RemoveCube(corner, 16);
             Assert.AreEqual(Blocks.Air, world.GetBlock(spot));
-            Assert.AreEqual(1, world.AddVoxels(corner, 1, Blocks.Sand, BlockLooks.Follow, 1), "voxels can start in open space");
+            Assert.AreEqual(1, world.AddCube(corner, 1, Blocks.Sand, BlockLooks.Follow, 1), "voxels can start in open space");
             world.SetBlock(spot, Blocks.Air);
             Assert.IsNull(world.GetCarved(spot));
         }
@@ -424,9 +575,9 @@ namespace MinerBuilder.Tests
             VoxelWorld world = FlatWorld();
             var spot = new Vector3Int(2, 12, 2);
             Vector3Int corner = spot * CarvedBlock.Size;
-            world.AddVoxels(corner, 8, Blocks.Stone, 1, 9999);
-            world.AddVoxels(corner + new Vector3Int(8, 0, 0), 8, Blocks.Stone, 2, 9999);
-            world.AddVoxels(corner + new Vector3Int(0, 0, 8), 8, Blocks.Sand, 2, 9999);
+            world.AddCube(corner, 8, Blocks.Stone, 1, 9999);
+            world.AddCube(corner + new Vector3Int(8, 0, 0), 8, Blocks.Stone, 2, 9999);
+            world.AddCube(corner + new Vector3Int(0, 0, 8), 8, Blocks.Sand, 2, 9999);
             world.SetLook(spot, Blocks.Stone, 5);
             CarvedBlock carved = world.GetCarved(spot);
             Assert.AreEqual(5, carved.GetLook(0, 0, 0));
@@ -434,8 +585,8 @@ namespace MinerBuilder.Tests
             Assert.AreEqual(2, carved.GetLook(0, 0, 15));
 
             world.SetLook(spot, Blocks.Sand, 5);
-            world.RemoveVoxels(corner + new Vector3Int(0, 0, 8), 8);
-            world.AddVoxels(corner, 16, Blocks.Stone, 5, 9999);
+            world.RemoveCube(corner + new Vector3Int(0, 0, 8), 8);
+            world.AddCube(corner, 16, Blocks.Stone, 5, 9999);
             Assert.AreEqual(Blocks.Stone, world.GetBlock(spot));
         }
 
@@ -454,7 +605,7 @@ namespace MinerBuilder.Tests
 
             for (int x = 0; x < 16; x++)
             {
-                world.RemoveVoxels(hit.Voxel, 1);
+                world.RemoveCube(hit.Voxel, 1);
                 bool found = VoxelPhysics.Raycast(world, from, Vector3.right, 9f, out hit);
                 Assert.AreEqual(x < 15, found, "the last cut opens a hole right through");
                 if (!found) break;
@@ -472,7 +623,7 @@ namespace MinerBuilder.Tests
             var random = new System.Random(5);
             var spot = new Vector3Int(0, 12, 0);
             world.SetBlock(spot, Blocks.Stone);
-            for (int i = 0; i < 300; i++) world.RemoveVoxels(new Vector3Int(random.Next(8) * 2, 192 + random.Next(8) * 2, random.Next(8) * 2), 2);
+            for (int i = 0; i < 300; i++) world.RemoveCube(new Vector3Int(random.Next(8) * 2, 192 + random.Next(8) * 2, random.Next(8) * 2), 2);
             CarvedBlock carved = world.GetCarved(spot);
 
             for (int i = 0; i < 400; i++)
@@ -506,7 +657,7 @@ namespace MinerBuilder.Tests
             {
                 // Half a block, then a whole one, then a wall two higher.
                 Vector3Int low = new Vector3Int(3, 10, z) * 16;
-                for (int part = 0; part < 4; part++) world.AddVoxels(low + new Vector3Int(part % 2 * 8, 0, part / 2 * 8), 8, Blocks.Stone, 0, 9999);
+                for (int part = 0; part < 4; part++) world.AddCube(low + new Vector3Int(part % 2 * 8, 0, part / 2 * 8), 8, Blocks.Stone, 0, 9999);
                 world.SetBlock(new Vector3Int(4, 10, z), Blocks.Stone);
                 for (int y = 10; y < 13; y++) world.SetBlock(new Vector3Int(5, y, z), Blocks.Stone);
             }
@@ -539,7 +690,7 @@ namespace MinerBuilder.Tests
             for (int x = 0; x < 16; x += 2)
             {
                 ushort kind = kinds[random.Next(3)];
-                if (kind != Blocks.Air) world.AddVoxels(spot * 16 + new Vector3Int(x, y, z), 2, kind, BlockLooks.Follow, 8);
+                if (kind != Blocks.Air) world.AddCube(spot * 16 + new Vector3Int(x, y, z), 2, kind, BlockLooks.Follow, 8);
             }
 
             CarvedBlock carved = world.GetCarved(spot);
@@ -587,11 +738,11 @@ namespace MinerBuilder.Tests
             world.SetBlock(new Vector3Int(15, 5, 0), Blocks.Stone);
             world.SetBlock(new Vector3Int(16, 5, 0), Blocks.Stone);
             // Cut a notch in the far top edge. The side that touches the other block stays whole.
-            world.RemoveVoxels(new Vector3Int(16 * 16 + 8, 5 * 16 + 8, 0), 8);
+            world.RemoveCube(new Vector3Int(16 * 16 + 8, 5 * 16 + 8, 0), 8);
             ChunkMesher.Build(world, new BlockLooks(), Vector2Int.zero, mesh);
             Assert.AreEqual(5 * 4, mesh.Vertices.Count);
 
-            world.RemoveVoxels(new Vector3Int(16 * 16, 5 * 16, 0), 1);
+            world.RemoveCube(new Vector3Int(16 * 16, 5 * 16, 0), 1);
             ChunkMesher.Build(world, new BlockLooks(), Vector2Int.zero, mesh);
             Assert.AreEqual(6 * 4, mesh.Vertices.Count, "a hole shows the block behind it");
         }
@@ -731,11 +882,11 @@ namespace MinerBuilder.Tests
             VoxelWorld world = FlatWorld();
             var spot = new Vector3Int(3, 12, 3);
             Vector3Int corner = spot * CarvedBlock.Size;
-            Assert.AreEqual(1, world.AddVoxels(corner + new Vector3Int(4, 5, 6), 1, Blocks.Brick, BlockLooks.Follow, 50));
+            Assert.AreEqual(1, world.AddCube(corner + new Vector3Int(4, 5, 6), 1, Blocks.Brick, BlockLooks.Follow, 50));
             Assert.AreEqual(Blocks.Carved, world.GetBlock(spot));
-            Assert.AreEqual(CarvedBlock.Volume - 1, world.AddVoxels(corner, CarvedBlock.Size, Blocks.Brick, BlockLooks.Follow, CarvedBlock.Volume));
+            Assert.AreEqual(CarvedBlock.Volume - 1, world.AddCube(corner, CarvedBlock.Size, Blocks.Brick, BlockLooks.Follow, CarvedBlock.Volume));
             Assert.AreEqual(Blocks.Brick, world.GetBlock(spot), "a full one is a normal block again");
-            world.RemoveVoxels(corner, CarvedBlock.Size);
+            world.RemoveCube(corner, CarvedBlock.Size);
             Assert.AreEqual(Blocks.Air, world.GetBlock(spot));
         }
 
@@ -958,9 +1109,9 @@ namespace MinerBuilder.Tests
             world.SetLook(spot, Blocks.Chest, 3);
             Assert.AreEqual(5000, world.GetContainer(spot)[26].Voxels);
 
-            world.RemoveVoxels(spot * 16, 4);
+            world.RemoveCube(spot * 16, 4);
             Assert.AreEqual(Blocks.Chest, world.GetBlock(spot), "chests can't be cut");
-            Assert.AreEqual(0, world.AddVoxels((spot + Vector3Int.up) * 16, 4, Blocks.Chest, 0, 64));
+            Assert.AreEqual(0, world.AddCube((spot + Vector3Int.up) * 16, 4, Blocks.Chest, 0, 64));
 
             var looks = new BlockLooks();
             var stream = new MemoryStream();
@@ -969,7 +1120,7 @@ namespace MinerBuilder.Tests
             var loaded = new Chunk();
             ChunkCodec.Read(stream, loaded, looks);
             Inventory back = loaded.GetContainer(spot.x & Chunk.Mask, spot.y, spot.z & Chunk.Mask);
-            Assert.AreEqual(Blocks.Sand, back[26].Id);
+            Assert.AreEqual(Blocks.Get(Blocks.Sand).Bits, back[26].Id);
             Assert.AreEqual(5000, back[26].Voxels);
             Assert.IsTrue(back[0].IsEmpty);
 
@@ -1134,9 +1285,9 @@ namespace MinerBuilder.Tests
             Assert.AreEqual(SideToward(Vector3Int.left), end);
             Assert.AreEqual(-1, PipeShapes.EndAt(new Vector3Int(8, 8, 5), world.GetPipeEnds(hit.Block), false));
 
-            world.RemoveVoxels(middle * CarvedBlock.Size, 8);
+            world.RemoveCube(middle * CarvedBlock.Size, 8);
             Assert.AreEqual(Blocks.Pipe, world.GetBlock(middle), "pipes can't be cut");
-            Assert.AreEqual(0, world.AddVoxels(middle * CarvedBlock.Size, 4, Blocks.Stone, 0, 64));
+            Assert.AreEqual(0, world.AddCube(middle * CarvedBlock.Size, 4, Blocks.Stone, 0, 64));
         }
 
         static Machine PlaceMachine(VoxelWorld world, Vector3Int position, ushort kind)
@@ -1371,5 +1522,22 @@ namespace MinerBuilder.Tests
             Run(loaded, 5f);
             Assert.AreEqual(1, loaded.GetContainer(new Vector3Int(4, 21, 0))[0].Count);
         }
+    }
+
+    /// <summary>Cutting and filling whole cubes of voxels, by their lowest corner.</summary>
+    static class CubeExtensions
+    {
+        static List<Vector3Int> Cube(Vector3Int corner, int size)
+        {
+            var voxels = new List<Vector3Int>();
+            for (int i = 0; i < size * size * size; i++) voxels.Add(corner + new Vector3Int(i % size, i / size / size, i / size % size));
+            return voxels;
+        }
+
+        public static void RemoveCube(this VoxelWorld world, Vector3Int corner, int size) =>
+            world.RemoveVoxels(Cube(corner, size), new Dictionary<ushort, int>());
+
+        public static int AddCube(this VoxelWorld world, Vector3Int corner, int size, ushort id, byte look, int most) =>
+            world.AddVoxels(Cube(corner, size), id, look, most);
     }
 }
