@@ -256,6 +256,17 @@ The volume slider is in the main menu and the pause menu.
 
 The **Fog distance** slider in the pause menu sets how far you can see, from 32 to 248 blocks. It starts at 136. Land is loaded as far as the fog reaches, so a shorter distance runs faster and a longer one needs a faster computer. After you raise it, the new land takes a few seconds to appear.
 
+## Shadows
+
+**Shadows** in the pause menu sets how good the sun's shadows look. It starts at High. Lower it if the game runs slowly.
+
+| Shadows | Up to | Detail |
+|---|---|---|
+| High | 70 blocks away | Sharpest close by |
+| Medium | 50 blocks | A bit softer |
+| Low | 30 blocks | Coarser |
+| Off | | Outside there are none. Caves stay dark |
+
 ## Worlds
 
 Click Play in the main menu to open, make or delete a world. To switch worlds while playing, press Esc and choose **Save and quit to main menu**.

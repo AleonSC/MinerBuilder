@@ -34,6 +34,28 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
+        public void Shadows_CostLessAtEachLowerLevel()
+        {
+            var best = new ShadowSetting.Detail { Distance = 70f, Steps = 4, Resolution = 2048 };
+            Assert.AreEqual(best, ShadowSetting.DetailOf(ShadowSetting.Best, best));
+            Assert.AreEqual(0f, ShadowSetting.DetailOf(0, best).Distance);
+            // Also when the project's own shadows are simple already.
+            var simple = new ShadowSetting.Detail { Distance = 40f, Steps = 1, Resolution = 1024 };
+            for (int level = 1; level <= ShadowSetting.Best; level++)
+            {
+                Assert.Greater(ShadowSetting.DetailOf(level, best).Distance, ShadowSetting.DetailOf(level - 1, best).Distance);
+                foreach (ShadowSetting.Detail own in new[] { best, simple })
+                {
+                    ShadowSetting.Detail detail = ShadowSetting.DetailOf(level, own), lower = ShadowSetting.DetailOf(level - 1, own);
+                    Assert.LessOrEqual(lower.Distance, detail.Distance);
+                    Assert.LessOrEqual(lower.Steps, detail.Steps);
+                    Assert.LessOrEqual(lower.Resolution, detail.Resolution);
+                    Assert.LessOrEqual(detail.Distance, own.Distance);
+                }
+            }
+        }
+
+        [Test]
         public void SetBlock_WorksAtNegativePositions()
         {
             VoxelWorld world = FlatWorld();
