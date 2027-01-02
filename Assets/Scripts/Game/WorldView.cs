@@ -54,6 +54,8 @@ namespace MinerBuilder
         public VoxelWorld World { get; private set; }
         public WorldFolder Folder { get; private set; }
         public WorldState State { get; private set; }
+        /// <summary>What untouched land is made by. Only for the main thread, the workers have their own.</summary>
+        public LandGenerator Land { get; private set; }
 
         /// <summary>The light that something loose has at a point in the world. Torches and lanterns shine by themselves.</summary>
         public Color32 LightOn(Vector3 point, ushort id = Blocks.Air) => Blocks.Get(id).Glow > 0 ? Lighting.Shining : World.Light.Blend(point);
@@ -112,7 +114,7 @@ namespace MinerBuilder
             fitsSave = CanSave;
 
             State ??= new WorldState { Seed = newWorldSeed != 0 ? newWorldSeed : new System.Random().Next(1, int.MaxValue) };
-            LandGenerator terrain = LandGenerator.Create(State.Land, State.Seed, State.Biomes);
+            LandGenerator terrain = Land = LandGenerator.Create(State.Land, State.Seed, State.Biomes);
             World = new VoxelWorld((chunk, coord) =>
             {
                 if (!LoadChunk(chunk, coord, terrain)) terrain.Generate(chunk, coord);

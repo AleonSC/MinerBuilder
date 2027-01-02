@@ -137,10 +137,10 @@ namespace MinerBuilder
             Transform panel = AddPanel("Controls", parent, position, new Vector2(900f, 620f));
             AddText("Heading", panel, Center, new Vector2(0f, 260f), new Vector2(800f, 60f), 36, TextAnchor.MiddleCenter).text = "Controls";
             // Both columns have the same number of lines, so they stay level.
-            AddText("Keys", panel, Center, new Vector2(-250f, 20f), new Vector2(300f, 400f), 26, TextAnchor.MiddleLeft).text =
-                "WASD\nShift\nSpace\nLeft Ctrl\nHold left mouse\nRight mouse\n1-9 or scroll\nE or I\nQ\nR\nF\nEsc";
-            AddText("Actions", panel, Center, new Vector2(160f, 20f), new Vector2(500f, 400f), 26, TextAnchor.MiddleLeft).text =
-                "Move\nSprint\nJump, swim up\nDive\nMine, hit a monster\nPlace, use or trade\nPick a hotbar slot\nInventory and crafting\nThrow one of what you hold\nChoose a chisel shape\nChange how blocks look\nPause";
+            AddText("Keys", panel, Center, new Vector2(-250f, 20f), new Vector2(300f, 420f), 26, TextAnchor.MiddleLeft).text =
+                "WASD\nShift\nSpace\nLeft Ctrl\nHold left mouse\nRight mouse\n1-9 or scroll\nE or I\nQ\nR\nF\nF3\nEsc";
+            AddText("Actions", panel, Center, new Vector2(160f, 20f), new Vector2(500f, 420f), 26, TextAnchor.MiddleLeft).text =
+                "Move\nSprint\nJump, swim up\nDive\nMine, hit a monster\nPlace, use or trade\nPick a hotbar slot\nInventory and crafting\nThrow one of what you hold\nChoose a chisel shape\nChange how blocks look\nShow position, biome, light\nPause";
             AddTextButton("Back", panel, new Vector2(0f, -250f), new Vector2(300f, 60f), Control, onBack);
             panel.gameObject.SetActive(false);
             return panel.gameObject;

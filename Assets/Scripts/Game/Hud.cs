@@ -1,8 +1,9 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace MinerBuilder
 {
-    /// <summary>Crosshair, hotbar, hints and save warnings. Builds its own canvas.</summary>
+    /// <summary>Crosshair, hotbar, hints, save warnings and the info that F3 shows. Builds its own canvas.</summary>
     public sealed class Hud : MonoBehaviour
     {
         const float SlotSize = 72f;
@@ -19,6 +20,7 @@ namespace MinerBuilder
         UnityEngine.UI.Text itemName, hint;
         UnityEngine.UI.Text problem, message;
         UnityEngine.UI.Image health, flash;
+        InfoPanel info;
         float flashLeft, messageLeft;
 
         void Start()
@@ -63,6 +65,10 @@ namespace MinerBuilder
                 : Blocks.Get(held.Id).Name;
             hint.text = interactor.Hint;
             problem.text = saver.Problem;
+
+            if (Keyboard.current != null && Keyboard.current.f3Key.wasPressedThisFrame) info.Toggle();
+            // A long warning at the top reaches into the corner.
+            info.Tick(top: problem.text == "" ? 0f : 80f);
         }
 
         void ShowHealth()
@@ -111,6 +117,7 @@ namespace MinerBuilder
             Ui.AddShadowText("Keys", transform, Ui.Bottom, new Vector2(475f, 60f), new Vector2(220f, 72f), 22, TextAnchor.MiddleLeft).text = "E   Inventory\nEsc   Menu";
             message = Ui.AddShadowText("Message", transform, Ui.Center, new Vector2(0f, 120f), new Vector2(1200f, 60f), 34, TextAnchor.MiddleCenter);
             problem = Ui.AddShadowText("Save Problem", transform, new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(1500f, 70f), 26, TextAnchor.MiddleCenter);
+            info = new InfoPanel(transform, worldView, player, interactor);
         }
     }
 }
