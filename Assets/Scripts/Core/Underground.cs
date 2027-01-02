@@ -3,13 +3,13 @@ using UnityEngine;
 
 namespace MinerBuilder
 {
-    /// <summary>Works out how dark it is below the ground, and where lava lights it up.</summary>
+    /// <summary>Works out how dark it is below the ground, and where there is lava.</summary>
     public static class Underground
     {
         // How much ground there has to be above before it gets darker, and where it is darkest.
         const float DarkStart = 6f, DarkEnd = 22f;
         const int LookAround = 10;
-        /// <summary>Lava in a square this big shares one light.</summary>
+        /// <summary>Lava in a square this big counts as one place.</summary>
         const int GlowCell = 10;
 
         /// <summary>
@@ -28,7 +28,7 @@ namespace MinerBuilder
             return Mathf.InverseLerp(DarkStart, DarkEnd, least);
         }
 
-        /// <summary>Lists places just above the lava in a mesh, for lights. They count from the chunk's corner like the mesh.</summary>
+        /// <summary>Lists places just above the lava in a mesh, for its sound. They count from the chunk's corner like the mesh.</summary>
         public static void FindGlow(MeshData lava, List<Vector3> into)
         {
             into.Clear();

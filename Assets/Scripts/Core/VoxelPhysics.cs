@@ -45,7 +45,8 @@ namespace MinerBuilder
             float distance = 0f;
             while (distance <= maxDistance)
             {
-                if (world.IsSolid(cell.x, cell.y, cell.z))
+                BlockType block = Blocks.Get(world.GetBlock(cell));
+                if (block.Solid || block.IsTorch)
                 {
                     hit = new VoxelHit { Block = cell, Normal = normal, Distance = distance };
                     if (HitVoxel(world, origin, direction, ref hit)) return hit.Distance <= maxDistance;

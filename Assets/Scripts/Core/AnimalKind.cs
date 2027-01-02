@@ -20,9 +20,9 @@ namespace MinerBuilder
 
     /// <summary>
     /// How a part of an animal moves. Legs of the two kinds take turns. Birds that land show their folded wings on the
-    /// ground and the other two in the air.
+    /// ground and the other two in the air. Arms are for monsters and swing until they are raised to fight.
     /// </summary>
-    public enum PartMotion { None, Head, Tail, Leg, OtherLeg, RightWing, LeftWing, FoldedWing }
+    public enum PartMotion { None, Head, Tail, Leg, OtherLeg, RightWing, LeftWing, FoldedWing, Arm, OtherArm }
 
     /// <summary>
     /// A box an animal is made of, in pixels of 16 to a block. It is measured from the ground below the animal's
@@ -41,10 +41,12 @@ namespace MinerBuilder
         public PartMotion Motion;
         /// <summary>What it turns around.</summary>
         public Vector3 Pivot;
+        /// <summary>True if it can be seen in the dark, like eyes.</summary>
+        public bool Shines;
     }
 
     /// <summary>A kind of animal: where it lives, how it gets around and what it looks like. To add one, add it to <see cref="All"/>.</summary>
-    public sealed class AnimalKind
+    public class AnimalKind
     {
         public static readonly AnimalKind Rabbit = new AnimalKind
         {
@@ -363,11 +365,11 @@ namespace MinerBuilder
         public int Most;
         public AnimalPart[] Parts;
 
-        static AnimalPart Part(float x, float y, float z, int width, int height, int depth, int pictureX, int pictureY,
-            PartMotion motion = PartMotion.None, float pivotY = 0f, float pivotZ = 0f, float pivotX = 0f) => new AnimalPart
+        protected static AnimalPart Part(float x, float y, float z, int width, int height, int depth, int pictureX, int pictureY,
+            PartMotion motion = PartMotion.None, float pivotY = 0f, float pivotZ = 0f, float pivotX = 0f, bool shines = false) => new AnimalPart
         {
             From = new Vector3(x, y, z), Size = new Vector3Int(width, height, depth), Picture = new Vector2Int(pictureX, pictureY),
-            Motion = motion, Pivot = new Vector3(pivotX, pivotY, pivotZ),
+            Motion = motion, Pivot = new Vector3(pivotX, pivotY, pivotZ), Shines = shines,
         };
     }
 }

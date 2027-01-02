@@ -12,10 +12,12 @@ namespace MinerBuilder
         /// <summary>All slots the player has. The hotbar comes first.</summary>
         public const int InventorySize = HotbarSize * 4;
         const float RepeatInterval = 0.2f;
+        const float HitInterval = 0.45f, HitReach = 4f;
 
         [SerializeField] WorldView worldView;
         [SerializeField] PlayerController player;
         [SerializeField] Transform head;
+        [SerializeField] MonsterView monsterView;
         [SerializeField] Material outlineMaterial;
         [SerializeField] float reach = 5f;
 
@@ -26,6 +28,7 @@ namespace MinerBuilder
         LooseMesh outline;
         VoxelHit hit;
         bool aiming;
+        Monster foe;
         bool rightButtonSpent;
         Vector3Int target;
         float nextUseTime;
@@ -113,6 +116,9 @@ namespace MinerBuilder
             bool active = player.HasControl && mouse != null && keyboard != null;
             hit = default;
             aiming = active && VoxelPhysics.Raycast(worldView.World, head.position, head.forward, reach, out hit);
+            // A monster is in the way of the block behind it.
+            foe = active && dragButton == null ? monsterView.Monsters.Find(head.position, head.forward, aiming ? Mathf.Min(hit.Distance, HitReach) : HitReach) : null;
+            aiming &= foe == null;
 
             if (active)
             {
@@ -130,9 +136,17 @@ namespace MinerBuilder
             if (!pressing && Time.time >= refusedUntil) Refusal = "";
             if (!active) return;
             Mine(aiming && !drawing && !Chiselling && !(PlacingBits && Replacing) && mouse.leftButton.isPressed);
+            if (foe != null && Used(mouse.leftButton, HitInterval)) Hit();
             if (!mouse.rightButton.isPressed) rightButtonSpent = false;
             if (drawing) Draw(mouse);
             else if (aiming) UseButtons(mouse, keyboard);
+        }
+
+        /// <summary>Hits the monster under the crosshair with whatever the player holds.</summary>
+        void Hit()
+        {
+            Swung?.Invoke();
+            if (monsterView.Monsters.Hit(foe, Held.Damage, head.position)) Wear();
         }
 
         void UseButtons(Mouse mouse, Keyboard keyboard)
@@ -341,7 +355,14 @@ namespace MinerBuilder
             ItemStack held = Inventory[SelectedSlot];
             Vector3Int spot = hit.Block + hit.Normal;
             if (held.Count == 0 || Blocks.Get(held.Id).IsItem || !Blocks.Get(worldView.World.GetBlock(spot)).IsOpen) return;
-            if (VoxelPhysics.Overlaps(player.Body, spot, 1f)) return;
+            BlockType block = Blocks.Get(held.Id);
+            if (block.Solid && VoxelPhysics.Overlaps(player.Body, spot, 1f)) return;
+            if (block.IsTorch)
+            {
+                Refusal = worldView.World.IsLiquid(spot) ? "A torch won't burn in there"
+                    : worldView.World.TorchHolder(spot) < 0 ? "A torch needs a floor or a wall" : "";
+                if (Refusal != "") return;
+            }
             bool inWater = worldView.World.IsWater(spot);
             if (!worldView.World.SetBlock(spot, held.Id, placingLooks[held.Id])) return;
             if (inWater) Sounds.PlayAt("water_splash", spot + Vector3.one * 0.5f, 0.5f, 1.2f);

@@ -44,6 +44,9 @@ namespace MinerBuilder
         public VoxelWorld World { get; private set; }
         public WorldFolder Folder { get; private set; }
         public WorldState State { get; private set; }
+
+        /// <summary>The light that something loose has at a point in the world. A torch shines by itself.</summary>
+        public Color32 LightOn(Vector3 point, ushort id = Blocks.Air) => Blocks.Get(id).IsTorch ? Lighting.Shining : World.Light.Blend(point);
         /// <summary>False if this world's save couldn't be read, so writing would destroy it.</summary>
         public bool CanSave { get; private set; }
         public BlockLooks Looks { get; private set; }
@@ -103,6 +106,7 @@ namespace MinerBuilder
                 if (!LoadChunk(chunk, coord, terrain)) terrain.Generate(chunk, coord);
             });
             World.BlockChanged += OnBlockChanged;
+            World.Light.Changed += Restyle;
             foreach ((ItemStack stack, Vector3 position) in State.Drops) World.Drops.Add(stack, position, Vector3.zero);
         }
 
@@ -149,13 +153,13 @@ namespace MinerBuilder
             // Edits rebuild right away so mining never shows a stale block.
             foreach (Vector2Int coord in dirty)
                 if (views.TryGetValue(coord, out ChunkView view)) Rebuild(coord, view);
-            dirty.Clear();
 
             for (int i = 0; i < restylesPerFrame && restyle.Count > 0; i++)
             {
                 Vector2Int coord = restyle.Dequeue();
-                if (views.TryGetValue(coord, out ChunkView view)) Rebuild(coord, view);
+                if (!dirty.Contains(coord) && views.TryGetValue(coord, out ChunkView view)) Rebuild(coord, view);
             }
+            dirty.Clear();
 
             // Follows the slider, also while the game is paused.
             SetViewRadius(FogSetting.ChunksFor(FogSetting.End));
@@ -176,22 +180,27 @@ namespace MinerBuilder
             }
         }
 
-        /// <summary>Lists the places with lava nearest to a point, up to <paramref name="most"/> of them.</summary>
-        public void FindLava(Vector3 point, float distance, int most, List<Vector3> into)
+        /// <summary>Finds the place with lava nearest to a point. Returns false if there is none that close.</summary>
+        public bool TryFindLava(Vector3 point, float distance, out Vector3 nearest)
         {
-            into.Clear();
+            nearest = default;
             Vector3Int block = Vector3Int.FloorToInt(point);
             Vector2Int center = VoxelWorld.ChunkOf(block.x, block.z);
             int reach = Mathf.CeilToInt(distance / Chunk.Size);
+            float closest = distance * distance;
             for (int z = -reach; z <= reach; z++)
             for (int x = -reach; x <= reach; x++)
             {
                 if (!views.TryGetValue(center + new Vector2Int(x, z), out ChunkView view)) continue;
                 foreach (Vector3 spot in view.Glow)
-                    if ((spot - point).sqrMagnitude < distance * distance) into.Add(spot);
+                {
+                    float away = (spot - point).sqrMagnitude;
+                    if (away >= closest) continue;
+                    closest = away;
+                    nearest = spot;
+                }
             }
-            into.Sort((a, b) => (a - point).sqrMagnitude.CompareTo((b - point).sqrMagnitude));
-            if (into.Count > most) into.RemoveRange(most, into.Count - most);
+            return closest < distance * distance;
         }
 
         Vector2Int ViewerChunk()
@@ -279,6 +288,12 @@ namespace MinerBuilder
                 part.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
             }
             data.CopyTo(part.sharedMesh);
+        }
+
+        /// <summary>Rebuilds a chunk in one of the next frames.</summary>
+        void Restyle(Vector2Int coord)
+        {
+            if (views.ContainsKey(coord) && !restyle.Contains(coord)) restyle.Enqueue(coord);
         }
 
         void OnCurrentLookChanged()

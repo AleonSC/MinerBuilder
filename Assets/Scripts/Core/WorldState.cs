@@ -12,8 +12,8 @@ namespace MinerBuilder
     {
         // Version 1 counted items in whole blocks instead of voxels. Version 3 added what lies on the ground.
         // Version 4 moved everything up when worlds got taller. Version 5 added the biomes
-        // and version 6 which kind of land it is.
-        const byte Version = 6;
+        // and version 6 which kind of land it is. Version 7 added the player's health.
+        const byte Version = 7;
 
         public int Seed;
         /// <summary>What makes the untouched parts. See <see cref="LandGenerator.Create"/>.</summary>
@@ -24,6 +24,7 @@ namespace MinerBuilder
         public bool HasPlayer;
         public Vector3 Position;
         public float Yaw, Pitch;
+        public int Health = MinerBuilder.Health.Most;
         public int SelectedSlot;
         /// <summary>The player's slots, then anything else to hand back to them.</summary>
         public ItemStack[] Items = new ItemStack[0];
@@ -61,6 +62,7 @@ namespace MinerBuilder
             writer.Write(Biomes.Count);
             foreach (Biome biome in Biomes) writer.Write(biome.Name);
             writer.Write(Land);
+            writer.Write((byte)Health);
         }
 
         public static WorldState Read(BinaryReader reader, BlockLooks looks)
@@ -128,6 +130,7 @@ namespace MinerBuilder
             if (biomes.Count == 0) biomes.Add(Biome.WoodedHills);
             state.Biomes = biomes;
             state.Land = version < 6 ? LandGenerator.Biomes : reader.ReadByte();
+            if (version >= 7) state.Health = reader.ReadByte();
             return state;
         }
 

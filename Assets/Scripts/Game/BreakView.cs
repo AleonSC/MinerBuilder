@@ -140,6 +140,7 @@ namespace MinerBuilder
                 chips[i] = chip;
                 // They shrink away at the end instead of vanishing.
                 float size = chip.Size * Mathf.Min(1f, chip.Left * 5f);
+                chipMesh.Data.Light = worldView.LightOn(chip.Position);
                 ChunkMesher.AddChip(chipMesh.Data, chip.Position - chipMesh.Origin, size, chip.Look, chip.Part);
             }
             chipMesh.End();

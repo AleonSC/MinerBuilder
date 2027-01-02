@@ -9,10 +9,17 @@ namespace MinerBuilder
         public readonly List<Vector3> Vertices = new List<Vector3>();
         public readonly List<Vector3> Normals = new List<Vector3>();
         public readonly List<Vector2> Uvs = new List<Vector2>();
+        /// <summary>How bright each corner is. See <see cref="Lighting.ColorOf"/>.</summary>
+        public readonly List<Color32> Colors = new List<Color32>();
         public readonly List<int> Triangles = new List<int>();
+
+        /// <summary>The light that everything added from now on gets.</summary>
+        public Color32 Light = Lighting.Daylight;
 
         public void Clear()
         {
+            Light = Lighting.Daylight;
+            Colors.Clear();
             Vertices.Clear();
             Normals.Clear();
             Uvs.Clear();
@@ -27,6 +34,7 @@ namespace MinerBuilder
             Vector3 Turn(Vector3 v) => new Vector3(v.x * cos + v.z * sin, v.y, v.z * cos - v.x * sin);
             foreach (Vector3 vertex in model.Vertices) Vertices.Add(middle + Turn(vertex) * size);
             foreach (Vector3 normal in model.Normals) Normals.Add(Turn(normal));
+            for (int i = 0; i < model.Vertices.Count; i++) Colors.Add(Light);
             Uvs.AddRange(model.Uvs);
             foreach (int corner in model.Triangles) Triangles.Add(first + corner);
         }
@@ -37,6 +45,7 @@ namespace MinerBuilder
             mesh.SetVertices(Vertices);
             mesh.SetNormals(Normals);
             mesh.SetUVs(0, Uvs);
+            mesh.SetColors(Colors);
             mesh.SetTriangles(Triangles, 0);
         }
     }
@@ -87,6 +96,7 @@ namespace MinerBuilder
             deep?.Clear();
             MeshData surface = mesh;
             Chunk chunk = world.GetChunk(coord);
+            world.Light.Prepare(coord);
             int originX = coord.x * Chunk.Size;
             int originZ = coord.y * Chunk.Size;
 
@@ -104,6 +114,14 @@ namespace MinerBuilder
                     MeshData liquid = id == Blocks.Water ? water : id == Blocks.Lava ? lava : null;
                     if (liquid != null)
                         AddLiquid(liquid, world, id, new Vector3Int(originX + x, y, originZ + z), new Vector3(x, y, z), looks.Resolve(id, BlockLooks.Follow));
+                    if (id == Blocks.Torch)
+                    {
+                        // The picture belongs to a torch on the ground, so one on a wall is that one moved over.
+                        Vector3 move = TorchShapes.Move(world.TorchHolder(new Vector3Int(originX + x, y, originZ + z)));
+                        mesh.Light = Lighting.Shining;
+                        AddCarved(mesh, looks, looks.Resolve(id, chunk.GetLook(x, y, z)), TorchShapes.Get(1), new Vector3(x, y, z) + move / CarvedBlock.Size, 0);
+                        continue;
+                    }
                     if (!Blocks.Get(id).Solid) continue;
 
                     int hidden = 0;
@@ -120,22 +138,26 @@ namespace MinerBuilder
                     }
 
                     var offset = new Vector3(x, y, z);
+                    var block = new Vector3Int(originX + x, y, originZ + z);
                     if (id == Blocks.Carved)
                     {
-                        AddCarved(mesh, looks, null, chunk.GetCarved(x, y, z), offset, hidden);
+                        AddCarved(mesh, looks, null, chunk.GetCarved(x, y, z), offset, hidden, world.Light, block);
                         continue;
                     }
 
                     BlockLook look = looks.Resolve(id, chunk.GetLook(x, y, z));
                     if (Blocks.Get(id).IsPipe)
                     {
-                        AddCarved(mesh, looks, look, world.GetPipeFrame(new Vector3Int(originX + x, y, originZ + z)), offset, hidden);
+                        AddCarved(mesh, looks, look, world.GetPipeFrame(block), offset, hidden, world.Light, block);
                         continue;
                     }
 
                     for (int d = 0; d < 6; d++)
-                        if ((hidden & (1 << d)) == 0)
-                            AddFace(mesh, d, offset + Corners[d][0], Vector2.one, UvRect(Tile(look, d), 0f, 0f, 1f, 1f));
+                    {
+                        if ((hidden & (1 << d)) != 0) continue;
+                        AddFace(mesh, d, offset + Corners[d][0], Vector2.one, UvRect(Tile(look, d), 0f, 0f, 1f, 1f));
+                        LightFace(mesh, world.Light, block + Directions[d], d);
+                    }
                 }
             }
         }
@@ -153,8 +175,23 @@ namespace MinerBuilder
                 if (d == 0) corner.y = offset.y + height;
                 float up = d > 1 ? height : 1f;
                 AddFace(mesh, d, corner, new Vector2(1f, up), UvRect(Tile(look, d), 0f, 0f, 1f, up));
+                LightFace(mesh, world.Light, block + Directions[d], d);
             }
         }
+
+        // Chunks are built one at a time, so they can share these.
+        static readonly Color32[] light = new Color32[4];
+
+        /// <summary>Gives the face that was added last the light in front of it.</summary>
+        static void LightFace(MeshData mesh, Lighting lighting, Vector3Int front, int direction)
+        {
+            lighting.Corners(front, UpOf(direction), RightOf(direction), light);
+            int first = mesh.Colors.Count - 4;
+            for (int i = 0; i < 4; i++) mesh.Colors[first + i] = light[i];
+        }
+
+        static Vector3Int UpOf(int direction) => Vector3Int.RoundToInt(Corners[direction][1] - Corners[direction][0]);
+        static Vector3Int RightOf(int direction) => Vector3Int.RoundToInt(Corners[direction][3] - Corners[direction][0]);
 
         /// <summary>Adds voxels in the space from 0 to 1, all with the same look.</summary>
         public static void AddShape(MeshData mesh, CarvedBlock shape, BlockLook look) =>
@@ -220,8 +257,9 @@ namespace MinerBuilder
                 AddFace(mesh, d, corner + Corners[d][0] * size, Vector2.one * size, UvRect(Tile(look, d), 0f, 0f, 1f, 1f));
         }
 
-        // Voxels use their own looks unless one is given for all of them.
-        static void AddCarved(MeshData mesh, BlockLooks looks, BlockLook shared, CarvedBlock carved, Vector3 offset, int hidden)
+        // Voxels use their own looks unless one is given for all of them, and the light of the mesh if the place isn't given.
+        static void AddCarved(MeshData mesh, BlockLooks looks, BlockLook shared, CarvedBlock carved, Vector3 offset, int hidden,
+            Lighting lighting = null, Vector3Int block = default)
         {
             const float voxel = 1f / CarvedBlock.Size;
             foreach (CarvedBlock.Quad quad in carved.Quads)
@@ -238,6 +276,8 @@ namespace MinerBuilder
                 Rect uv = UvRect(Tile(shared ?? looks.Resolve(quad.Id, quad.Look), d),
                     quad.U * voxel, quad.V * voxel, quad.Width * voxel, quad.Height * voxel);
                 AddFace(mesh, d, position, new Vector2(quad.Width, quad.Height) * voxel, uv);
+                // What is on the outside is lit from the block next to it, and the rest from in here.
+                if (lighting != null) LightFace(mesh, lighting, quad.Outer ? block + Directions[d] : block, d);
             }
         }
 
@@ -265,7 +305,11 @@ namespace MinerBuilder
             mesh.Vertices.Add(bottomLeft + up);
             mesh.Vertices.Add(bottomLeft + up + right);
             mesh.Vertices.Add(bottomLeft + right);
-            for (int i = 0; i < 4; i++) mesh.Normals.Add(Directions[direction]);
+            for (int i = 0; i < 4; i++)
+            {
+                mesh.Normals.Add(Directions[direction]);
+                mesh.Colors.Add(mesh.Light);
+            }
 
             mesh.Uvs.Add(new Vector2(uv.xMin, uv.yMin));
             mesh.Uvs.Add(new Vector2(uv.xMin, uv.yMax));

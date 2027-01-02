@@ -3,22 +3,18 @@ using UnityEngine;
 namespace MinerBuilder
 {
     /// <summary>
-    /// Sets the fog and the light for where the player's eyes are: as far away as the player likes outside, darker
-    /// below the ground, blue and close under water, and nearly blind in lava.
+    /// Sets the fog for where the player's eyes are: as far away as the player likes outside, dark below the ground,
+    /// blue and close under water, and nearly blind in lava. How bright things are comes from <see cref="Lighting"/>.
     /// </summary>
     public sealed class AirView
     {
         static readonly Color WaterTint = new Color32(0x1F, 0x5C, 0x9E, 0xFF), LavaTint = new Color32(0xE0, 0x56, 0x10, 0xFF);
         static readonly Color CaveTint = new Color32(0x0B, 0x0B, 0x10, 0xFF);
         const float WaterFogEnd = 24f, LavaFogEnd = 2.5f;
-        /// <summary>How much of the light from the sky is left deep below. Enough to find the way.</summary>
-        const float CaveLight = 0.3f;
         const float FadePerSecond = 0.8f, LookInterval = 0.2f;
 
         readonly Camera camera;
-        readonly Light sun;
-        readonly Color sky, fog, above, side, below;
-        readonly float sunlight;
+        readonly Color sky, fog;
         /// <summary>Where the fog starts, as a part of the distance to its end.</summary>
         readonly float fogStart;
         readonly float farClip;
@@ -30,13 +26,8 @@ namespace MinerBuilder
         public AirView(Camera camera)
         {
             this.camera = camera;
-            sun = RenderSettings.sun;
-            sunlight = sun != null ? sun.intensity : 0f;
             sky = camera.backgroundColor;
             fog = RenderSettings.fogColor;
-            above = RenderSettings.ambientSkyColor;
-            side = RenderSettings.ambientEquatorColor;
-            below = RenderSettings.ambientGroundColor;
             fogStart = RenderSettings.fogStartDistance / RenderSettings.fogEndDistance;
             farClip = camera.farClipPlane;
         }
@@ -68,13 +59,6 @@ namespace MinerBuilder
             RenderSettings.fogColor = Shade(fog);
             RenderSettings.fogStartDistance = liquid == Blocks.Air ? fogStart * end : 0f;
             RenderSettings.fogEndDistance = liquid == Blocks.Water ? WaterFogEnd : liquid == Blocks.Lava ? LavaFogEnd : end;
-
-            float light = Mathf.Lerp(1f, CaveLight, dark);
-            RenderSettings.ambientSkyColor = above * light;
-            RenderSettings.ambientEquatorColor = side * light;
-            RenderSettings.ambientGroundColor = below * light;
-            // Shadows end a little way off, and behind that the sun would shine on cave walls.
-            if (sun != null) sun.intensity = sunlight * (1f - dark);
         }
     }
 }

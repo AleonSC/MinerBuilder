@@ -80,6 +80,7 @@ namespace MinerBuilder
         {
             if (middle.sqrMagnitude > ViewDistance * ViewDistance) return;
             MeshData model = worldView.Models.Get(id, worldView.Looks.Resolve(id, BlockLooks.Follow));
+            items.Data.Light = worldView.LightOn(middle + items.Origin, id);
             items.Data.Append(model, middle, Blocks.Get(id).IsPicture ? size * PictureScale : size, turn);
         }
     }

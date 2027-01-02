@@ -7,6 +7,8 @@ namespace MinerBuilder
     [DefaultExecutionOrder(-50)]
     public sealed class PlayerController : MonoBehaviour
     {
+        const int LavaDamage = 2;
+        const float PushFade = 20f;
         static readonly Vector3 Size = new Vector3(0.6f, 1.8f, 0.6f);
 
         [SerializeField] WorldView worldView;
@@ -19,7 +21,7 @@ namespace MinerBuilder
         [SerializeField] float mouseSensitivity = 0.1f;
 
         float yaw, pitch, fallSpeed;
-        Vector3 headRest;
+        Vector3 headRest, start, pushed;
         float headDrop;
         int controlFrame;
         bool grounded, pushing;
@@ -27,6 +29,8 @@ namespace MinerBuilder
 
         /// <summary>Raised with the speed of the fall when the player comes down.</summary>
         public event System.Action<float> Landed;
+
+        public Health Health { get; } = new Health();
 
         /// <summary>True while standing or walking on something.</summary>
         public bool Grounded => grounded;
@@ -47,17 +51,38 @@ namespace MinerBuilder
         {
             headRest = head.localPosition;
             air = new AirView(head.GetComponent<Camera>());
+            start = transform.position;
+            Health.Died += StartOver;
             WorldState state = worldView.State;
             if (state.HasPlayer)
             {
                 transform.position = state.Position;
                 yaw = state.Yaw;
                 pitch = state.Pitch;
+                Health.Reset(state.Health);
                 Look(Vector2.zero);
             }
             // Also covers a saved spot that has since been filled in.
             if (!state.HasPlayer || !VoxelPhysics.IsFree(worldView.World, Body)) MoveToSurface();
             SetControl(true);
+        }
+
+        /// <summary>Brings the player back to where the world began, with everything they carry.</summary>
+        void StartOver()
+        {
+            transform.position = start;
+            MoveToSurface();
+            pushed = Vector3.zero;
+            fallSpeed = 0f;
+            Health.Reset();
+        }
+
+        /// <summary>Throws the player back, for example after a hit.</summary>
+        public void Push(Vector3 velocity)
+        {
+            velocity.y = 0f;
+            pushed = velocity;
+            if (grounded) fallSpeed = jumpSpeed * 0.5f;
         }
 
         void MoveToSurface()
@@ -72,6 +97,7 @@ namespace MinerBuilder
             state.Position = transform.position;
             state.Yaw = yaw;
             state.Pitch = pitch;
+            state.Health = Health.Now;
         }
 
         /// <summary>Goes back to playing after a pause.</summary>
@@ -107,6 +133,7 @@ namespace MinerBuilder
             {
                 if (active) Look(mouse.delta.ReadValue());
                 Walk(active ? keyboard : null);
+                Health.Tick(Time.deltaTime);
             }
             // Also while paused, so the fog follows its slider.
             air.Show(worldView.World, head.position, Time.unscaledDeltaTime);
@@ -153,6 +180,8 @@ namespace MinerBuilder
             if (!swimming) fallSpeed -= gravity * dt;
             else if (!jumping)
                 fallSpeed = Swimming.Rise(fallSpeed, depth, up, keyboard != null && keyboard.leftCtrlKey.isPressed, gravity, dt);
+            velocity += pushed;
+            pushed = Vector3.MoveTowards(pushed, Vector3.zero, PushFade * dt);
             velocity.y = fallSpeed;
 
             Vector3 wanted = velocity * dt;
@@ -171,6 +200,7 @@ namespace MinerBuilder
             if (motion.y > 0f && wanted.y < 0f) headDrop += motion.y;
             headDrop = Mathf.MoveTowards(headDrop, 0f, Mathf.Max(headDrop * 12f, 0.5f) * dt);
             head.localPosition = headRest + Vector3.down * headDrop;
+            if (lava > 0f) Health.Take(LavaDamage);
         }
 
         static float Axis(bool positive, bool negative) => (positive ? 1f : 0f) - (negative ? 1f : 0f);

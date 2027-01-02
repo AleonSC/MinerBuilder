@@ -24,6 +24,7 @@ namespace MinerBuilder
             Shovel(Blocks.IronShovel, Blocks.Iron),
             Chisel(Blocks.StoneChisel, Blocks.Stone),
             Chisel(Blocks.IronChisel, Blocks.Iron),
+            new Recipe(new ItemStack(Blocks.Torch, 4), "C/S", ('C', Blocks.CoalOre), ('S', Blocks.Stick)),
             new Recipe(new ItemStack(Blocks.Chest, 1), "PPP/P P/PPP", ('P', Blocks.Planks)),
             new Recipe(new ItemStack(Blocks.Furnace, 1), "SSS/S S/SSS", ('S', Blocks.Stone)),
             new Recipe(new ItemStack(Blocks.Pipe, 8), "SS", ('S', Blocks.Stone)),
