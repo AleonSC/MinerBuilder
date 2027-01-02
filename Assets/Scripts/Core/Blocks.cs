@@ -132,6 +132,7 @@ namespace MinerBuilder
 
         static readonly List<BlockType> types = new List<BlockType>();
         static readonly BlockType carved = new BlockType { Id = Carved, Name = "Carved", Hardness = -1f };
+        static readonly bool[] opaque = new bool[ushort.MaxValue + 1];
         static readonly List<string> textures = new List<string>();
         static readonly List<string> itemTextures = new List<string>();
 
@@ -193,9 +194,16 @@ namespace MinerBuilder
             int count = types.Count;
             for (ushort id = 1; id < count; id++)
                 if (types[id].CanChisel && types[id].Mineable) DefineBits(types[id]);
+            foreach (BlockType type in types) opaque[type.Id] = type.Opaque;
         }
 
         public static BlockType Get(ushort id) => id == Carved ? carved : types[id];
+
+        /// <summary>
+        /// The same as <see cref="BlockType.Opaque"/>, but quicker, for what looks at every block. False for carved ones,
+        /// which may have holes.
+        /// </summary>
+        internal static bool IsOpaque(ushort id) => opaque[id];
 
         /// <summary>Finds a block by name. Saves use names, so renaming a block turns saved ones into air.</summary>
         public static bool TryFind(string name, out ushort id)

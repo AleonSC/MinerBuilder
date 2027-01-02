@@ -60,6 +60,9 @@ namespace MinerBuilder
             });
         }
 
+        /// <summary>True if the player changed this chunk, so it is stored here.</summary>
+        public bool HasChunk(Vector2Int coord) => File.Exists(ChunkPath(coord));
+
         /// <summary>
         /// Returns false if this chunk was never saved. Throws if its file can't be read.
         /// <paramref name="generate"/> makes the ground below chunks from before worlds were taller.

@@ -82,6 +82,19 @@ namespace MinerBuilder
         /// <summary>The block at a place counted through: x first, then z, then y.</summary>
         internal ushort At(int index) => index < blocks.Length ? blocks[index] : Blocks.Air;
 
+        /// <summary>
+        /// True if a block and the six around it have no gaps, so nothing of it can show. The place must not be on the
+        /// border of the chunk or at the bottom of the world.
+        /// </summary>
+        internal bool IsBuried(int index)
+        {
+            ushort[] all = blocks;
+            return index + Layer < all.Length && Blocks.IsOpaque(all[index])
+                && Blocks.IsOpaque(all[index + 1]) && Blocks.IsOpaque(all[index - 1])
+                && Blocks.IsOpaque(all[index + Size]) && Blocks.IsOpaque(all[index - Size])
+                && Blocks.IsOpaque(all[index + Layer]) && Blocks.IsOpaque(all[index - Layer]);
+        }
+
         /// <summary>The amount of water in a block that has some. Counted like <see cref="At"/>.</summary>
         internal byte WaterAt(int index) => water[index];
 

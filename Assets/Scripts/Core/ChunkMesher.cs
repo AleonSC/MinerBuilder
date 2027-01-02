@@ -81,6 +81,9 @@ namespace MinerBuilder
             new[] { new Vector3(0, 0, 0), new Vector3(0, 1, 0), new Vector3(1, 1, 0), new Vector3(1, 0, 0) },
         };
 
+        /// <summary>How far it is to the next block in each direction, counted like <see cref="Chunk.At"/>.</summary>
+        static readonly int[] Steps = { 256, -256, 1, -1, 16, -16 };
+
         internal static Vector3 FaceCorner(int direction, int corner) => Corners[direction][corner];
 
         /// <summary>
@@ -100,6 +103,9 @@ namespace MinerBuilder
             int originX = coord.x * Chunk.Size;
             int originZ = coord.y * Chunk.Size;
 
+            // This runs for every block in the chunk, so it asks the chunks around it directly.
+            for (int side = 0; side < 4; side++) beside[side] = world.GetChunk(coord + new Vector2Int(Directions[side + 2].x, Directions[side + 2].z));
+
             for (int y = 0; y < chunk.Layers; y++)
             {
                 mesh = deep != null && y < DeepTop ? deep : surface;
@@ -109,8 +115,11 @@ namespace MinerBuilder
                 for (int x = 0; x < Chunk.Size; x++)
                 {
                     if (packed && x == 1 && z > 0 && z < Chunk.Mask) x = Chunk.Mask;
-                    ushort id = chunk[x, y, z];
+                    int index = (y << (Chunk.Bits * 2)) | (z << Chunk.Bits) | x;
+                    ushort id = chunk.At(index);
                     if (id == Blocks.Air) continue;
+                    // Most of the rest is inside the ground with nothing open next to it.
+                    if (y > 0 && x > 0 && x < Chunk.Mask && z > 0 && z < Chunk.Mask && chunk.IsBuried(index)) continue;
                     if (id == Blocks.Lava && lava != null)
                         AddLiquid(lava, world, id, new Vector3Int(originX + x, y, originZ + z), new Vector3(x, y, z), looks.Resolve(id, BlockLooks.Follow));
                     if (id == Blocks.Torch)
@@ -126,13 +135,26 @@ namespace MinerBuilder
                     int hidden = 0;
                     for (int d = 0; d < 6; d++)
                     {
-                        Vector3Int dir = Directions[d];
-                        int nx = x + dir.x, ny = y + dir.y, nz = z + dir.z;
-                        bool inside = ((nx | nz) & ~Chunk.Mask) == 0 && ny >= 0 && ny < Chunk.Height;
-                        ushort neighbour = inside ? chunk[nx, ny, nz] : world.GetBlock(originX + nx, ny, originZ + nz);
+                        Chunk from = chunk;
+                        int next = index + Steps[d];
+                        switch (d)
+                        {
+                            case 1 when y == 0:
+                                // The bottom of the world.
+                                hidden |= 1 << d;
+                                continue;
+                            case 2 when x == Chunk.Mask:
+                            case 3 when x == 0:
+                            case 4 when z == Chunk.Mask:
+                            case 5 when z == 0:
+                                from = beside[d - 2];
+                                next = index - Steps[d] * Chunk.Mask;
+                                break;
+                        }
+                        ushort neighbour = from.At(next);
                         bool covered = neighbour == Blocks.Carved
-                            ? world.GetCarved(new Vector3Int(originX + nx, ny, originZ + nz)).CoversSide(d ^ 1)
-                            : Blocks.Get(neighbour).Opaque;
+                            ? from.GetCarved(next & Chunk.Mask, next >> (Chunk.Bits * 2), (next >> Chunk.Bits) & Chunk.Mask).CoversSide(d ^ 1)
+                            : Blocks.IsOpaque(neighbour);
                         if (covered) hidden |= 1 << d;
                     }
 
@@ -154,7 +176,7 @@ namespace MinerBuilder
                     for (int d = 0; d < 6; d++)
                     {
                         if ((hidden & (1 << d)) != 0) continue;
-                        AddFace(mesh, d, offset + Corners[d][0], Vector2.one, UvRect(Tile(look, d), 0f, 0f, 1f, 1f));
+                        AddFullFace(mesh, d, offset, TileRect(Tile(look, d)));
                         LightFace(mesh, world.Light, block + Directions[d], d);
                     }
                 }
@@ -243,17 +265,26 @@ namespace MinerBuilder
 
         // Chunks are built one at a time, so they can share these.
         static readonly Color32[] light = new Color32[4];
+        // The chunks to the right, left, front and back.
+        static readonly Chunk[] beside = new Chunk[4];
 
         /// <summary>Gives the face that was added last the light in front of it.</summary>
         static void LightFace(MeshData mesh, Lighting lighting, Vector3Int front, int direction)
         {
-            lighting.Corners(front, UpOf(direction), RightOf(direction), light);
+            lighting.Corners(front, Ups[direction], Rights[direction], light);
             int first = mesh.Colors.Count - 4;
             for (int i = 0; i < 4; i++) mesh.Colors[first + i] = light[i];
         }
 
-        static Vector3Int UpOf(int direction) => Vector3Int.RoundToInt(Corners[direction][1] - Corners[direction][0]);
-        static Vector3Int RightOf(int direction) => Vector3Int.RoundToInt(Corners[direction][3] - Corners[direction][0]);
+        // The way from the first corner of each side to the second and to the last.
+        static readonly Vector3Int[] Ups = WaysTo(1), Rights = WaysTo(3);
+
+        static Vector3Int[] WaysTo(int corner)
+        {
+            var ways = new Vector3Int[6];
+            for (int d = 0; d < 6; d++) ways[d] = Vector3Int.RoundToInt(Corners[d][corner] - Corners[d][0]);
+            return ways;
+        }
 
         /// <summary>Adds voxels in the space from 0 to 1, all with the same look.</summary>
         public static void AddShape(MeshData mesh, CarvedBlock shape, BlockLook look) =>
@@ -384,13 +415,27 @@ namespace MinerBuilder
             AddSquare(mesh, bottomLeft, up, right, Directions[direction], uv);
         }
 
+        /// <summary>Adds the whole side of a block, given by its lowest corner.</summary>
+        static void AddFullFace(MeshData mesh, int direction, Vector3 offset, Rect uv)
+        {
+            Vector3[] corners = Corners[direction];
+            for (int i = 0; i < 4; i++) mesh.Vertices.Add(offset + corners[i]);
+            FinishSquare(mesh, Directions[direction], uv);
+        }
+
         static void AddSquare(MeshData mesh, Vector3 bottomLeft, Vector3 up, Vector3 right, Vector3 normal, Rect uv)
         {
-            int first = mesh.Vertices.Count;
             mesh.Vertices.Add(bottomLeft);
             mesh.Vertices.Add(bottomLeft + up);
             mesh.Vertices.Add(bottomLeft + up + right);
             mesh.Vertices.Add(bottomLeft + right);
+            FinishSquare(mesh, normal, uv);
+        }
+
+        /// <summary>Adds everything else that belongs to the four corners that were added last.</summary>
+        static void FinishSquare(MeshData mesh, Vector3 normal, Rect uv)
+        {
+            int first = mesh.Vertices.Count - 4;
             for (int i = 0; i < 4; i++)
             {
                 mesh.Normals.Add(normal);

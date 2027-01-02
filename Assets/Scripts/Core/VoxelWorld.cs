@@ -63,11 +63,25 @@ namespace MinerBuilder
             {
                 chunk = new Chunk();
                 generate(chunk, coord);
-                chunk.ContentsChanged += () => unsaved.Add(coord);
-                chunks.Add(coord, chunk);
-                Water.Add(coord, chunk);
+                Take(coord, chunk);
             }
             return chunk;
+        }
+
+        /// <summary>
+        /// Takes in a chunk that was generated somewhere else, for example by <see cref="LandWorkers"/>. Does nothing if
+        /// something needed that chunk earlier, because it may have changed since.
+        /// </summary>
+        public void Supply(Vector2Int coord, Chunk chunk)
+        {
+            if (!chunks.ContainsKey(coord)) Take(coord, chunk);
+        }
+
+        void Take(Vector2Int coord, Chunk chunk)
+        {
+            chunk.ContentsChanged += () => unsaved.Add(coord);
+            chunks.Add(coord, chunk);
+            Water.Add(coord, chunk);
         }
 
         /// <summary>False if reading this chunk would have to generate it first.</summary>
