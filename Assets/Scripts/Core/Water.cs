@@ -205,8 +205,8 @@ namespace MinerBuilder
             return true;
         }
 
-        /// <summary>Water washes torches away.</summary>
-        static bool IsOpen(ushort id) => id == Blocks.Air || id == Blocks.Torch;
+        /// <summary>Water washes torches and plants away.</summary>
+        static bool IsOpen(ushort id) => id == Blocks.Air || id == Blocks.Torch || Blocks.Get(id).IsPlant;
 
         static bool HasRoom(Area area, int index)
         {
@@ -541,9 +541,9 @@ namespace MinerBuilder
                     world.SetBlock(p, Blocks.Stone);
                     return;
                 }
+                if (before != Blocks.Air) world.SetBlock(p, Blocks.Air);
                 if (before == Blocks.Torch)
                 {
-                    world.SetBlock(p, Blocks.Air);
                     world.Drops.Add(new ItemStack(Blocks.Torch, 1), p + new Vector3(0.5f, 0.3f, 0.5f), Vector3.zero);
                 }
             }

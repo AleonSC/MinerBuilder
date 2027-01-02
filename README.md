@@ -41,6 +41,18 @@ Leaves and petals drift down from trees, most of them from pink, orange and red 
 
 Worlds from before regions or water keep their old terrain. Make a new world to see them.
 
+## Tall grass
+
+Tall grass stands in patches on every kind of grass block, golden on golden grass. A new world starts with some in each of its five stages.
+
+- **It grows:** each plant gets taller every 3 to 7 minutes. The patches get wider over the first 90 minutes of play, and some ground always stays open.
+- It also grows where you aren't, but only while you play.
+- It needs the open sky above it. Leaves are fine, a roof isn't.
+- **Cut it:** one click, with anything. It drops nothing and comes back later. Turn the ground into something other than grass to keep it away.
+- You walk through it, and blocks and bits can be placed right into it. Water washes it away.
+
+Older worlds start without any, and it comes up as you play.
+
 ## Underground
 
 | What | Where |
@@ -99,7 +111,7 @@ If you die you wake up where the world began, with everything you carried. Falli
 - None is made from nothing: whatever runs out is missing from where it came from. A pond can run dry, a big lake hardly drops.
 - It stops at the edge of the hole. To drain a lake, dig as deep as its bottom.
 - Blocks and bits can be placed in water, which rises to make room. Drops float.
-- Flowing water washes torches away. Puddles too thin to run on dry up.
+- Flowing water washes torches and tall grass away. Puddles too thin to run on dry up.
 
 Lakes that were dug open before water could flow start to run out when you come near.
 
@@ -244,7 +256,7 @@ Both burn coal ore, logs, planks and sticks. Coal ore lasts the longest, four ti
 
 Aim at a block and press F. Pick a look, then use it on just that block (or every voxel of that kind in it), every block of that kind, the ones you place next, or the whole world. **Draw my own from this** opens a pixel editor.
 
-Your looks are saved as PNGs in `Looks/<block name>` inside Unity's [persistent data folder](https://docs.unity3d.com/ScriptReference/Application-persistentDataPath.html). You can also put your own there: 48x16 (top, side, bottom from left to right) or 16x16 for every face. To delete a look, delete its file. Changes there show up the next time you press Play.
+Your looks are saved as PNGs in `Looks/<block name>` inside Unity's [persistent data folder](https://docs.unity3d.com/ScriptReference/Application-persistentDataPath.html). You can also put your own there: 48x16 (top, side, bottom from left to right) or 16x16 for every face. Tall grass only uses the side, and its see-through pixels stay empty. To delete a look, delete its file. Changes there show up the next time you press Play.
 
 ## Sounds
 
@@ -287,6 +299,8 @@ Worlds are 384 blocks tall: at least 120 blocks of ground down to bedrock, and a
 **Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG to every style folder with Read/Write enabled and compression off. Its bits are added by themselves. It sounds like the tool that mines it, unless you pass `sound:`.
 
 **Change how water flows:** how fast it falls and spreads, when it stops and when puddles dry up is at the top of `Water.cs`. Each block of water holds an amount up to `Water.Full`.
+
+**Change how tall grass grows:** how big its patches are, how fast they spread and how long a stage takes is at the top of `GrassPatches.cs`, and what it grows on is in its `PlantOn`. Everything follows from the seed and the age of the world, so land that only grew isn't saved. Other patch sizes move the grass in existing worlds too.
 
 **Add a block that holds items:** also pass `slots:` in its `Define` line. Opening, saving, mining and pipes then work like with a chest.
 

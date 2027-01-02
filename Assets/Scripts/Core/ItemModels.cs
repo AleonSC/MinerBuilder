@@ -34,7 +34,7 @@ namespace MinerBuilder
             BlockType block = Blocks.Get(id);
             model = new MeshData();
             if (block.IsBits) ChunkMesher.AddBits(model, look);
-            else if (block.IsItem) ChunkMesher.AddPicture(model, pixelsOfTile(look.Side), look.Side);
+            else if (block.IsItem || block.IsPlant) ChunkMesher.AddPicture(model, pixelsOfTile(look.Side), look.Side);
             else if (block.IsPipe) ChunkMesher.AddShape(model, pipeShapes.Frame(LeftAndRight, LeftAndRight, LeftAndRight, block.IsSorter), look);
             else if (block.IsTorch) ChunkMesher.AddShape(model, TorchShapes.Get(1), look);
             else ChunkMesher.AddCube(model, Vector3.zero, 1f, look);

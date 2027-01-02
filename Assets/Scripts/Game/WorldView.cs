@@ -13,18 +13,20 @@ namespace MinerBuilder
         [SerializeField, Range(1, 8)] int chunksPerFrame = 2;
         [SerializeField, Range(1, 32)] int restylesPerFrame = 3;
         [SerializeField, Range(1, 32), Tooltip("How many chunks get new water when it flows.")] int waterPerFrame = 4;
+        [SerializeField, Range(1, 32), Tooltip("How many chunks get new plants when they grow.")] int plantsPerFrame = 4;
         [SerializeField] Material blockMaterial;
         [SerializeField, Tooltip("See-through, seen from both sides.")] Material waterMaterial;
         [SerializeField, Tooltip("Shines by itself.")] Material lavaMaterial;
+        [SerializeField, Tooltip("Leaves out the see-through pixels, seen from both sides.")] Material plantMaterial;
         [SerializeField] Transform viewer;
 
         /// <summary>
-        /// What shows one chunk. Most have no water or lava, and then those parts stay null. Deep holds the caves far
+        /// What shows one chunk. Those without water, lava or plants keep null for that part. Deep holds the caves far
         /// below and Lava belongs to it.
         /// </summary>
         sealed class ChunkView
         {
-            public MeshFilter Land, Water, Deep, Lava;
+            public MeshFilter Land, Water, Plants, Deep, Lava;
             /// <summary>Places just above the lava.</summary>
             public readonly List<Vector3> Glow = new List<Vector3>();
         }
@@ -35,11 +37,11 @@ namespace MinerBuilder
 
         readonly Dictionary<Vector2Int, ChunkView> views = new Dictionary<Vector2Int, ChunkView>();
         readonly HashSet<Vector2Int> dirty = new HashSet<Vector2Int>();
-        readonly Queue<Vector2Int> restyle = new Queue<Vector2Int>(), flowing = new Queue<Vector2Int>();
+        readonly Queue<Vector2Int> restyle = new Queue<Vector2Int>(), flowing = new Queue<Vector2Int>(), growing = new Queue<Vector2Int>();
         readonly List<Vector2Int> loadOrder = new List<Vector2Int>();
         readonly List<Vector2Int> toUnload = new List<Vector2Int>();
-        readonly MeshData meshData = new MeshData(), waterData = new MeshData(), lavaData = new MeshData(), deepData = new MeshData();
-        Material material, water, lava;
+        readonly MeshData meshData = new MeshData(), waterData = new MeshData(), lavaData = new MeshData(), deepData = new MeshData(), plantData = new MeshData();
+        Material material, water, lava, plants;
         int viewRadius;
 
         public VoxelWorld World { get; private set; }
@@ -69,6 +71,7 @@ namespace MinerBuilder
             material = new Material(blockMaterial) { mainTexture = Atlas.Texture };
             water = new Material(waterMaterial) { mainTexture = Atlas.Texture };
             lava = new Material(lavaMaterial) { mainTexture = Atlas.Texture };
+            plants = new Material(plantMaterial) { mainTexture = Atlas.Texture };
         }
 
         void SetViewRadius(int chunks)
@@ -105,10 +108,12 @@ namespace MinerBuilder
             World = new VoxelWorld((chunk, coord) =>
             {
                 if (!LoadChunk(chunk, coord, terrain)) terrain.Generate(chunk, coord);
-            });
+            }, State.Seed);
+            World.Growth.Age = State.Age;
             World.BlockChanged += OnBlockChanged;
             World.Light.Changed += Restyle;
             World.Water.Changed += Flow;
+            World.Growth.Changed += Grow;
             foreach ((ItemStack stack, Vector3 position) in State.Drops) World.Drops.Add(stack, position, Vector3.zero);
         }
 
@@ -147,6 +152,7 @@ namespace MinerBuilder
             Destroy(material);
             Destroy(water);
             Destroy(lava);
+            Destroy(plants);
             Destroy(Atlas.Texture);
         }
 
@@ -168,7 +174,12 @@ namespace MinerBuilder
                 Vector2Int coord = flowing.Dequeue();
                 if (!views.TryGetValue(coord, out ChunkView view)) continue;
                 ChunkMesher.BuildWater(World, Looks, coord, waterData);
-                ShowLiquid(waterData, ref view.Water, "Water", view.Land.transform, water);
+                ShowPart(waterData, ref view.Water, "Water", view.Land.transform, water);
+            }
+            for (int i = 0; i < plantsPerFrame && growing.Count > 0; i++)
+            {
+                Vector2Int coord = growing.Dequeue();
+                if (views.TryGetValue(coord, out ChunkView view)) ShowPlants(coord, view);
             }
 
             // Follows the slider, also while the game is paused.
@@ -272,6 +283,7 @@ namespace MinerBuilder
         {
             if (view.Land != null) Destroy(view.Land.sharedMesh);
             if (view.Water != null) Destroy(view.Water.sharedMesh);
+            if (view.Plants != null) Destroy(view.Plants.sharedMesh);
             if (view.Deep != null) Destroy(view.Deep.sharedMesh);
             if (view.Lava != null) Destroy(view.Lava.sharedMesh);
         }
@@ -281,15 +293,23 @@ namespace MinerBuilder
             ChunkMesher.Build(World, Looks, coord, meshData, waterData, lavaData, deepData);
             meshData.CopyTo(view.Land.sharedMesh);
             deepData.CopyTo(view.Deep.sharedMesh);
-            ShowLiquid(waterData, ref view.Water, "Water", view.Land.transform, water);
-            ShowLiquid(lavaData, ref view.Lava, "Lava", view.Deep.transform, lava);
+            ShowPart(waterData, ref view.Water, "Water", view.Land.transform, water);
+            ShowPart(lavaData, ref view.Lava, "Lava", view.Deep.transform, lava);
+            ShowPlants(coord, view);
 
             Underground.FindGlow(lavaData, view.Glow);
             Vector3 corner = view.Land.transform.position;
             for (int i = 0; i < view.Glow.Count; i++) view.Glow[i] += corner;
         }
 
-        static void ShowLiquid(MeshData data, ref MeshFilter part, string label, Transform parent, Material look)
+        void ShowPlants(Vector2Int coord, ChunkView view)
+        {
+            ChunkMesher.BuildPlants(World, Looks, coord, plantData);
+            ShowPart(plantData, ref view.Plants, "Plants", view.Land.transform, plants);
+        }
+
+        /// <summary>Shows a mesh that most chunks don't need. The part for it is made the first time there is something in it.</summary>
+        static void ShowPart(MeshData data, ref MeshFilter part, string label, Transform parent, Material look)
         {
             if (part == null)
             {
@@ -310,6 +330,12 @@ namespace MinerBuilder
         void Flow(Vector2Int coord)
         {
             if (views.ContainsKey(coord) && !flowing.Contains(coord)) flowing.Enqueue(coord);
+        }
+
+        /// <summary>Redraws the plants of a chunk in one of the next frames.</summary>
+        void Grow(Vector2Int coord)
+        {
+            if (views.ContainsKey(coord) && !growing.Contains(coord)) growing.Enqueue(coord);
         }
 
         void OnCurrentLookChanged()

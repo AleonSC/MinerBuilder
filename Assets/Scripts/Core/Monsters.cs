@@ -126,7 +126,7 @@ namespace MinerBuilder
             spot = near;
             Vector3Int cell = Vector3Int.FloorToInt(near);
             if (cell.y <= 0 || cell.y >= Chunk.Height || !world.IsLoaded(VoxelWorld.ChunkOf(cell.x, cell.z))) return false;
-            for (int down = 0; down < FloorSearch && world.GetBlock(cell) == Blocks.Air; down++, cell.y--)
+            for (int down = 0; down < FloorSearch && !IsSolid(cell) && !world.IsLiquid(cell); down++, cell.y--)
             {
                 if (!Blocks.Get(world.GetBlock(cell + Vector3Int.down)).Opaque) continue;
                 spot = new Vector3(cell.x + 0.5f, cell.y + 0.01f, cell.z + 0.5f);
