@@ -35,6 +35,14 @@ namespace MinerBuilder
             chunks.Add((coord, chunk));
         }
 
+        internal void Remove(Vector2Int coord)
+        {
+            int index = chunks.FindIndex(chunk => chunk.Coord == coord);
+            chunks.RemoveAt(index);
+            // Nobody misses their turn.
+            if (index <= next) next--;
+        }
+
         /// <summary>Lets time pass. Chunks take turns, so there is never much to do at once.</summary>
         public void Tick(float seconds)
         {

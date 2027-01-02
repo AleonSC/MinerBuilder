@@ -31,6 +31,18 @@ namespace MinerBuilder
         /// <summary>Raised when the items in any container change.</summary>
         public event Action ContentsChanged;
 
+        /// <summary>True if pipes or machines do something here, also while the player is away.</summary>
+        public bool IsWorking
+        {
+            get
+            {
+                if (pipes.Count > 0) return true;
+                foreach (Machine machine in machines.Values)
+                    if (machine.IsRunning) return true;
+                return false;
+            }
+        }
+
         /// <summary>How many blocks have water in them.</summary>
         public int WaterCount { get; private set; }
 

@@ -6,13 +6,15 @@ namespace MinerBuilder
 {
     /// <summary>
     /// The block data for the whole world. Chunks are generated the first time anything reads them,
-    /// so callers never have to ask whether a place is loaded.
+    /// so callers never have to ask whether a place is loaded. <see cref="Forget"/> lets go of those that are far away.
     /// </summary>
     public sealed class VoxelWorld
     {
         readonly Dictionary<Vector2Int, Chunk> chunks = new Dictionary<Vector2Int, Chunk>();
         readonly HashSet<Vector2Int> unsaved = new HashSet<Vector2Int>();
         readonly Action<Chunk, Vector2Int> generate;
+        // Scratch space for letting go of chunks.
+        readonly List<Vector2Int> far = new List<Vector2Int>();
         readonly PipeShapes pipeShapes = new PipeShapes();
         readonly List<(Vector3Int Position, Machine Machine)> machines = new List<(Vector3Int, Machine)>();
 
@@ -21,7 +23,7 @@ namespace MinerBuilder
         public Lighting Light { get; }
         public Water Water { get; }
         public Growth Growth { get; }
-        /// <summary>Every machine that was ever used, as of the last tick.</summary>
+        /// <summary>Every machine that was ever used in the loaded chunks, as of the last tick.</summary>
         public IReadOnlyList<(Vector3Int Position, Machine Machine)> Machines => machines;
 
         /// <summary>Chunks changed since they were last saved.</summary>
@@ -87,6 +89,37 @@ namespace MinerBuilder
             chunks.Add(coord, chunk);
             Growth.Add(coord, chunk);
             Water.Add(coord, chunk);
+        }
+
+        /// <summary>
+        /// Lets go of chunks farther away than <paramref name="distance"/>, counted in chunks, to free their memory. They
+        /// are generated or read from the save again when something needs them. Changes that aren't saved yet stay, and so
+        /// do pipes and running machines with everything next to them, because those go on while the player is away.
+        /// </summary>
+        /// <param name="isNeeded">Returns true for chunks that have to stay for another reason.</param>
+        public void Forget(Vector2Int center, int distance, Predicate<Vector2Int> isNeeded)
+        {
+            far.Clear();
+            foreach (Vector2Int coord in chunks.Keys)
+                if ((coord - center).sqrMagnitude > distance * distance) far.Add(coord);
+
+            foreach (Vector2Int coord in far)
+            {
+                if (unsaved.Contains(coord) || !Water.CanRemove(coord) || IsNearWork(coord) || isNeeded(coord)) continue;
+                chunks.Remove(coord);
+                Growth.Remove(coord);
+                Water.Remove(coord);
+                Light.Remove(coord);
+            }
+        }
+
+        /// <summary>True if something works in a chunk or right next to it, where its chests may be.</summary>
+        bool IsNearWork(Vector2Int coord)
+        {
+            for (int z = -1; z <= 1; z++)
+            for (int x = -1; x <= 1; x++)
+                if (chunks.TryGetValue(coord + new Vector2Int(x, z), out Chunk chunk) && chunk.IsWorking) return true;
+            return false;
         }
 
         /// <summary>False if reading this chunk would have to generate it first.</summary>

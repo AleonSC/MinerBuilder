@@ -259,6 +259,16 @@ namespace MinerBuilder
             TellChanged();
         }
 
+        /// <summary>Forgets the light in a chunk. What shines out of it stays, and is still right when the chunk comes back.</summary>
+        internal void Remove(Vector2Int coord)
+        {
+            if (!areas.TryGetValue(coord, out Area area)) return;
+            areas.Remove(coord);
+            for (int side = 0; side < 4; side++)
+                if (area.Next[side] != null) area.Next[side].Next[side ^ 1] = null;
+            last = null;
+        }
+
         /// <summary>Lets daylight on from one column into the ones beside it that are covered further up, and into what ends it.</summary>
         void AddDaylight(Area area, int column)
         {

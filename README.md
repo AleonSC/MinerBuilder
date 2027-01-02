@@ -305,6 +305,8 @@ Worlds are 384 blocks tall: at least 120 blocks of ground down to bedrock, and a
 
 Land is generated on other threads by `LandWorkers.cs`, each with its own generator. So a generator may only use its own fields and the chunk it is given, and nothing from Unity that needs the main thread.
 
+Land far behind the player is taken out of memory by `VoxelWorld.Forget` and made again, or read from the save, when it is needed. So whatever changes a chunk has to mark it with `MarkUnsaved`, or the change is lost. Chunks with pipes or running machines stay, because those go on while the player is away. Never look at far places every frame, or they are made again each time.
+
 **Change what is underground:** how wide tunnels are and how common lava lakes are is at the top of `Caves.cs` and in its `FindLakes`. `Mineshafts.cs` has the size of the mines at its top, their passages in `Sprawl` and `TryAdd` and what is in the chests in `AddChest`. `Landscape.CaveRoof` decides where caves may reach the surface. All of this changes existing worlds too, wherever nobody has built or mined.
 
 **Change a sound:** replace its file. Files that only differ in the number at the end are variations, and the game picks one at random. Add another number for more variety.
