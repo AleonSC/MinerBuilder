@@ -18,8 +18,10 @@ namespace MinerBuilder
         public const byte TallGrass = 5;
         /// <summary>The same again with ravines.</summary>
         public const byte SplitGround = 6;
+        /// <summary>The same again with a village in each region that has room for one.</summary>
+        public const byte Villages = 7;
         /// <summary>The same again with chiselled wood holding up the mines.</summary>
-        public const byte ChiselledMines = 7;
+        public const byte ChiselledMines = 8;
         /// <summary>What new worlds get. Worlds remember theirs, because only changed chunks are saved.</summary>
         public const byte Latest = ChiselledMines;
 
@@ -36,6 +38,9 @@ namespace MinerBuilder
             land == Biomes ? (LandGenerator)new TerrainGenerator(seed, biomes) : new Landscape(seed, land);
 
         public abstract void Generate(Chunk chunk, Vector2Int coord);
+
+        /// <summary>What the region or biome of a column is called, for the player to read.</summary>
+        public abstract string PlaceName(int x, int z);
 
         /// <summary>Stone or ore.</summary>
         protected ushort Underground(int x, int y, int z)

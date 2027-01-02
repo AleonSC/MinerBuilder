@@ -43,6 +43,10 @@ namespace MinerBuilder
         /// <summary>True for what grows on top of other blocks. Things move through it and can be built in its place.
         /// See <see cref="Growth"/>.</summary>
         public bool IsPlant;
+        /// <summary>True for glass, whole or in panes. It can be seen through and lets all light in.</summary>
+        public bool IsGlass;
+        /// <summary>True for glass that is only a thin wall. Its shape comes from <see cref="PaneShapes"/>.</summary>
+        public bool IsPane;
         /// <summary>The light level it shines with. 0 if it doesn't. See <see cref="Lighting"/>.</summary>
         public int Glow;
         /// <summary>What its sounds start with: stone, wood, soil, sand, leaves or metal.</summary>
@@ -62,16 +66,18 @@ namespace MinerBuilder
 
         public bool Mineable => (Solid || IsTorch || IsPlant) && Hardness >= 0f;
         /// <summary>True if it fills its whole space and hides what is behind it.</summary>
-        public bool Opaque => Solid && !IsPipe;
+        public bool Opaque => Solid && !IsPipe && !IsGlass;
         /// <summary>True if no light gets through. Some comes through leaves.</summary>
         public bool StopsLight => Opaque && Sound != "leaves";
-        /// <summary>True for items that look like a flat picture.</summary>
-        public bool IsPicture => IsItem && !IsBits;
+        /// <summary>True if its pictures may have see-through pixels.</summary>
+        public bool HasHoles => IsPlant || IsGlass;
+        /// <summary>True for what looks like a flat picture when it is carried.</summary>
+        public bool IsPicture => IsItem && !IsBits || IsPlant || IsPane;
         /// <summary>Voxels in one of these. Bits are counted one by one.</summary>
         public int Unit => IsBits ? 1 : CarvedBlock.Volume;
         /// <summary>True for air, water, lava and plants: a place where something can be put.</summary>
         public bool IsOpen => Id == Blocks.Air || IsLiquid || IsPlant;
-        public bool CanChisel => !IsItem && !IsLiquid && Slots == 0 && !IsPipe && !IsTable && !IsTorch && !IsPlant;
+        public bool CanChisel => !IsItem && !IsLiquid && Slots == 0 && !IsPipe && !IsTable && !IsTorch && !IsPlant && !IsGlass;
         /// <summary>Most of these in one pile. Tools never share a slot, because each is worn differently.</summary>
         public int MaxStack => IsBits ? Inventory.MaxBits : Tool == ToolKind.None ? Inventory.MaxStack : 1;
 
@@ -131,6 +137,10 @@ namespace MinerBuilder
         public const ushort Water = 44, Lava = 45;
         public const ushort Torch = 46;
         public const ushort TallGrass = 47, GoldenTallGrass = 48;
+        public const ushort Glass = 49, GlassPane = 50;
+        public const ushort Cobblestone = 51, Plaster = 52, Thatch = 53, SlateTiles = 54, Shingles = 55;
+        public const ushort RedCloth = 56, WhiteCloth = 57, TealCloth = 58;
+        public const ushort Lantern = 59, DarkPlanks = 60, TilledSoil = 61;
         /// <summary>Marks a place that holds a <see cref="CarvedBlock"/>. Never an item.</summary>
         public const ushort Carved = ushort.MaxValue;
 
@@ -194,6 +204,19 @@ namespace MinerBuilder
             Define(Torch, "Torch", 0.1f, "torch", top: "torch_top", sound: "wood", isTorch: true, glow: 14);
             Define(TallGrass, "Tall Grass", 0.05f, "tall_grass", sound: "leaves", isPlant: true);
             Define(GoldenTallGrass, "Golden Tall Grass", 0.05f, "golden_tall_grass", sound: "leaves", isPlant: true);
+            Define(Glass, "Glass", 0.4f, "glass", isGlass: true, minedWith: ToolKind.Pickaxe);
+            Define(GlassPane, "Glass Pane", 0.3f, "glass", top: "glass_edge", bottom: "glass_edge", isGlass: true, isPane: true, minedWith: ToolKind.Pickaxe);
+            Define(Cobblestone, "Cobblestone", 4f, "cobblestone", minedWith: ToolKind.Pickaxe, minTier: 1);
+            Define(Plaster, "Plaster", 2f, "plaster", minedWith: ToolKind.Pickaxe);
+            Define(Thatch, "Thatch", 0.5f, "thatch", sound: "sand", burns: 4f, minedWith: ToolKind.Axe);
+            Define(SlateTiles, "Slate Tiles", 3f, "slate_tiles", minedWith: ToolKind.Pickaxe);
+            Define(Shingles, "Shingles", 1.2f, "shingles", burns: 4f, minedWith: ToolKind.Axe);
+            Define(RedCloth, "Red Cloth", 0.4f, "red_cloth", sound: "sand", burns: 3f, minedWith: ToolKind.Axe);
+            Define(WhiteCloth, "White Cloth", 0.4f, "white_cloth", sound: "sand", burns: 3f, minedWith: ToolKind.Axe);
+            Define(TealCloth, "Teal Cloth", 0.4f, "teal_cloth", sound: "sand", burns: 3f, minedWith: ToolKind.Axe);
+            Define(Lantern, "Lantern", 0.5f, "lantern", glow: 15, minedWith: ToolKind.Pickaxe);
+            Define(DarkPlanks, "Dark Planks", 1.5f, "dark_planks", burns: 5f, minedWith: ToolKind.Axe);
+            Define(TilledSoil, "Tilled Soil", 0.7f, "dirt", top: "tilled_soil", drop: Dirt, minedWith: ToolKind.Shovel);
             HandTexture = Texture(itemTextures, "hand");
 
             // These go last, so their ids are free to move when something is added above.
@@ -221,7 +244,8 @@ namespace MinerBuilder
 
         static void Define(ushort id, string name, float hardness, string side, string top = null, string bottom = null,
             ushort drop = Air, int slots = 0, bool isPipe = false, bool isMachine = false, float burns = 0f, bool isSorter = false,
-            bool isTable = false, bool isLiquid = false, bool isTorch = false, bool isPlant = false, int glow = 0, ToolKind minedWith = ToolKind.None, int minTier = 0, string sound = null)
+            bool isTable = false, bool isLiquid = false, bool isTorch = false, bool isPlant = false, bool isGlass = false,
+            bool isPane = false, int glow = 0, ToolKind minedWith = ToolKind.None, int minTier = 0, string sound = null)
         {
             Add(new BlockType
             {
@@ -237,6 +261,8 @@ namespace MinerBuilder
                 IsLiquid = isLiquid,
                 IsTorch = isTorch,
                 IsPlant = isPlant,
+                IsGlass = isGlass,
+                IsPane = isPane,
                 Glow = glow,
                 Solid = !isLiquid && !isTorch && !isPlant,
                 Burns = burns,

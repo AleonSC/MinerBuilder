@@ -295,9 +295,24 @@ namespace MinerBuilder
             if (id == Blocks.Carved) return GetCarved(p);
             if (Blocks.Get(id).IsTorch) return TorchShapes.Get(TorchHolder(p));
             if (Blocks.Get(id).IsPlant) return PlantShapes.Get(GetStage(p));
+            if (Blocks.Get(id).IsPane) return PaneShapes.Get(PaneSides(p));
             if (!Blocks.Get(id).IsPipe) return null;
             JoinedSides(p, out int joined, out int ends);
             return pipeShapes.Body(joined, ends, GetPipe(p).Pulls & ends, Blocks.Get(id).IsSorter);
+        }
+
+        /// <summary>The sides that a glass pane reaches out to, as bits: walls, glass and other panes.</summary>
+        public int PaneSides(Vector3Int p)
+        {
+            int sides = 0;
+            for (int side = 2; side < 6; side++)
+            {
+                Vector3Int beside = p + ChunkMesher.Directions[side];
+                ushort id = GetBlock(beside);
+                bool joins = id == Blocks.Carved ? GetCarved(beside).CoversSide(side ^ 1) : Blocks.IsOpaque(id) || Blocks.Get(id).IsGlass;
+                if (joins) sides |= 1 << side;
+            }
+            return sides;
         }
 
         void JoinedSides(Vector3Int p, out int joined, out int ends)

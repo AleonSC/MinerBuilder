@@ -150,6 +150,23 @@ namespace MinerBuilder
             return false;
         }
 
+        /// <summary>
+        /// True if no stairs come up near a place, and no passage is less than this many blocks below its ground. The
+        /// reach is to each side.
+        /// </summary>
+        public bool LeavesRoom(Vector3Int place, int reach, int below)
+        {
+            for (int z = CellOf(place.z - reach); z <= CellOf(place.z + reach); z++)
+            for (int x = CellOf(place.x - reach); x <= CellOf(place.x + reach); x++)
+            foreach (Passage passage in MineAt(new Vector3Int(x, 0, z)).Passages)
+            {
+                BoxOf(passage, out Vector3Int low, out Vector3Int high);
+                if (high.y > place.y - below && low.x <= place.x + reach && high.x >= place.x - reach
+                    && low.z <= place.z + reach && high.z >= place.z - reach) return false;
+            }
+            return true;
+        }
+
         // Layout
 
         float Roll() => noise.Random01(cell.x, rolls++, cell.z, cell.y == 0 ? 110 : 113);

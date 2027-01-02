@@ -308,9 +308,9 @@ namespace MinerBuilder
                 if (area.Blocks.IsOpaque(y)) continue;
                 for (int i = y << 8; i < (y + 1) << 8; i++)
                 {
-                    ushort id = area.Blocks.At(i);
-                    if (id == Blocks.Air || Blocks.Get(id).Glow == 0) continue;
-                    SetLevel(area, i, Glow, Blocks.Get(id).Glow);
+                    int own = area.Blocks.At(i) == Blocks.Air ? 0 : GlowOf(area, i);
+                    if (own == 0) continue;
+                    SetLevel(area, i, Glow, own);
                     spreading.Enqueue((area, i));
                 }
             }
@@ -341,7 +341,7 @@ namespace MinerBuilder
 
             Darken(area, index, Glow, glow);
             Fade(Glow);
-            int own = Blocks.Get(area.Blocks.At(index)).Glow;
+            int own = GlowOf(area, index);
             if (own > 0) SetLevel(area, index, Glow, own);
             spreading.Enqueue((area, index));
             AddAround(area, index);
@@ -384,7 +384,7 @@ namespace MinerBuilder
                     else
                     {
                         Darken(next, beside, shift, there);
-                        int own = shift == Glow ? Blocks.Get(next.Blocks.At(beside)).Glow : 0;
+                        int own = shift == Glow ? GlowOf(next, beside) : 0;
                         if (own == 0) continue;
                         SetLevel(next, beside, Glow, own);
                         spreading.Enqueue((next, beside));
@@ -411,6 +411,13 @@ namespace MinerBuilder
                     spreading.Enqueue((next, beside));
                 }
             }
+        }
+
+        /// <summary>The light that a block gives off by itself. Carved ones shine if any of their voxels do.</summary>
+        static int GlowOf(Area area, int index)
+        {
+            ushort id = area.Blocks.At(index);
+            return id == Blocks.Carved ? area.Blocks.GetCarved(index & Chunk.Mask, index >> 8, (index >> 4) & Chunk.Mask).Glow : Blocks.Get(id).Glow;
         }
 
         /// <summary>True if no light gets through this side of a block. Carved blocks may have holes in some sides only.</summary>

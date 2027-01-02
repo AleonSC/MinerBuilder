@@ -65,6 +65,8 @@ namespace MinerBuilder
             public int Water;
             /// <summary>Roughly how many blocks this is away from the shore. Negative on land.</summary>
             public float Offshore;
+            /// <summary>Levelled for a village, and maybe covered with snow for it.</summary>
+            public bool InVillage, Snowy;
         }
 
         /// <summary>A stone arch: half an ellipse standing on the ground.</summary>
@@ -89,6 +91,9 @@ namespace MinerBuilder
         readonly Ravines ravines;
         // Null if the land starts without tall grass.
         readonly GrassPatches grass;
+        // Null if nobody lives there.
+        readonly Villages villages;
+        readonly List<Village> near = new List<Village>();
         readonly Region[] order = { Region.Meadow, Region.Blossom, Region.Autumn, Region.Peaks, Region.Canyon };
         readonly Column[] map = new Column[MapSize * MapSize];
         readonly List<Tree> trees = new List<Tree>();
@@ -116,10 +121,22 @@ namespace MinerBuilder
                 int other = 1 + (int)(Random01(i, 0, 0, 20) * i);
                 (order[i], order[other]) = (order[other], order[i]);
             }
+            if (land >= LandGenerator.Villages) villages = new Villages(seed, SiteAt, MiddleOf, IsFree);
         }
 
         /// <summary>The region a column belongs to.</summary>
         public Region RegionAt(int x, int z) => ColumnAt(x, z).Region;
+
+        public override string PlaceName(int x, int z)
+        {
+            Region region = RegionAt(x, z);
+            return region switch
+            {
+                Region.Blossom => "Blossom valley",
+                Region.Autumn => "Autumn forest",
+                _ => region.ToString(),
+            };
+        }
 
         /// <summary>The old mines in this land, or null if it has none.</summary>
         public Mineshafts Mines => mines;
@@ -127,15 +144,19 @@ namespace MinerBuilder
         /// <summary>The ravines in this land, or null if it has none.</summary>
         public Ravines Ravines => ravines;
 
+        /// <summary>The villages in this land, or null if it has none.</summary>
+        public Villages Settlements => villages;
+
         public override void Generate(Chunk chunk, Vector2Int coord)
         {
             int originX = coord.x * Chunk.Size;
             int originZ = coord.y * Chunk.Size;
             cornerX = originX;
             cornerZ = originZ;
+            villages?.Find(originX, originZ, originX + Chunk.Mask, originZ + Chunk.Mask, TreeReach + Margin, near);
             for (int z = 0; z < MapSize; z++)
             for (int x = 0; x < MapSize; x++)
-                map[z * MapSize + x] = ColumnAt(originX + x - Margin, originZ + z - Margin);
+                map[z * MapSize + x] = SettledAt(originX + x - Margin, originZ + z - Margin);
 
             mines?.Find(originX, originZ);
             FindArches(originX, originZ);
@@ -151,6 +172,7 @@ namespace MinerBuilder
                 FillColumn(chunk, x, z, originX + x, originZ + z);
             mines?.Build(chunk, originX, originZ);
             foreach (Tree tree in trees) PlaceTree(chunk, tree);
+            foreach (Village village in near) villages.Stamp(village, chunk, coord);
             grass?.Plant(chunk, coord);
         }
 
@@ -160,8 +182,27 @@ namespace MinerBuilder
         Column Map(int x, int z) =>
             x >= -Margin && z >= -Margin && x < Chunk.Size + Margin && z < Chunk.Size + Margin
                 ? map[(z + Margin) * MapSize + x + Margin]
-                : ColumnAt(cornerX + x, cornerZ + z);
+                : SettledAt(cornerX + x, cornerZ + z);
 
+        /// <summary>A column near the chunk, levelled where a village is.</summary>
+        Column SettledAt(int x, int z)
+        {
+            Column column = ColumnAt(x, z);
+            foreach (Village village in near)
+            {
+                int ground = village.GroundAt(x, z, LandOf(column), out float share) - Lift;
+                if (share <= 0f) continue;
+                column.Ground = column.Base = column.Top = ground;
+                column.Bridge = float.MaxValue;
+                column.InVillage = true;
+                if (share < 0.5f || ground < column.Water) continue;
+                column.Offshore = -Shore;
+                column.Snowy = village.IsSnowy;
+            }
+            return column;
+        }
+
+        /// <summary>A column of the land as it is without villages.</summary>
         Column ColumnAt(int x, int z)
         {
             // Bending the grid makes the borders wind.
@@ -256,34 +297,38 @@ namespace MinerBuilder
             }
         }
 
+        static int WaterLevelOf(Region region) => region switch
+        {
+            Region.Blossom => 28,
+            Region.Autumn => 27,
+            Region.Peaks => 38,
+            Region.Canyon => 20,
+            _ => 34,
+        };
+
         /// <summary>Digs the region's lakes or rivers. All water in a region is level, so the shore around it must be higher.</summary>
         void AddWater(ref Column column, Region region, int x, int z, float share)
         {
-            int level;
+            int level = WaterLevelOf(region);
             float offshore;
             switch (region)
             {
                 case Region.Blossom:
                     // A river along the bottom of the valley.
-                    level = 28;
                     offshore = (0.085f - Mathf.Abs(Hills(x, z, 130f, 30) * 2f - 1f)) * 65f;
                     break;
                 case Region.Autumn:
                     // Rivers in the gorges, up to where their floor climbs.
-                    level = 27;
                     offshore = -Inside(region, x, z) - 3f - Smooth(0.5f, 0.75f, Noise(x / 70f, z / 70f, 35)) * 60f;
                     break;
                 case Region.Peaks:
                     // Lakes in the hollows between the ridges.
-                    level = 38;
                     offshore = (Mathf.Abs(Hills(x, z, 150f, 37) * 2f - 1f) - 0.36f) * 75f;
                     break;
                 case Region.Canyon:
-                    level = 20;
                     offshore = (0.09f - Mathf.Abs(Hills(x, z, 130f, 89) * 2f - 1f)) * 65f;
                     break;
                 default:
-                    level = 34;
                     offshore = (0.42f - Hills(x, z, 100f, 45)) * 100f;
                     // The player starts on dry land.
                     offshore -= Mathf.Max(0f, 40f - Mathf.Sqrt((float)x * x + (float)z * z));
@@ -436,7 +481,7 @@ namespace MinerBuilder
                     break;
                 case Region.Peaks:
                     if (IsSteep(x, z)) soil = 0;
-                    else if (column.Ground > 50 + Noise(wx / 9f, wz / 9f, 50) * 9f) top = below = Blocks.Snow;
+                    else if (column.Snowy || column.Ground > 50 + Noise(wx / 9f, wz / 9f, 50) * 9f) top = below = Blocks.Snow;
                     break;
                 case Region.Canyon:
                     top = below = Blocks.Sand;
@@ -498,6 +543,7 @@ namespace MinerBuilder
         /// <summary>Y of the highest block in a column that a cave may take away.</summary>
         int CaveRoof(in Column column, int x, int z)
         {
+            if (column.InVillage) return Lift + column.Ground - 8;
             // Lakes and rivers keep their bed and their banks.
             if (column.Offshore > -6f) return Lift + column.Base - 6;
             // Nothing digs through rocks that stand on a narrow foot, or through bridges.
@@ -530,6 +576,40 @@ namespace MinerBuilder
             {
                 Y = Lift + column.Ground, CanOpen = isFirm && x * x + z * z > 45 * 45 && !IsNearArch(x, z),
             };
+        }
+
+        // Villages
+
+        static Village.Land LandOf(in Column column) =>
+            new Village.Land { Ground = Lift + column.Ground, Water = column.Ground < column.Water ? Lift + column.Water : 0 };
+
+        Villages.Site SiteAt(int x, int z)
+        {
+            Column column = ColumnAt(x, z);
+            return new Villages.Site { Land = LandOf(column), Region = column.Region, WaterLevel = Lift + WaterLevelOf(column.Region) };
+        }
+
+        Vector2Int MiddleOf(int cellX, int cellZ)
+        {
+            if (cellX == 0 && cellZ == 0) return Vector2Int.zero;
+            return new Vector2Int(
+                Mathf.RoundToInt((cellX + (Random01(cellX, 0, cellZ, 27) - 0.5f) * 0.5f) * RegionSize),
+                Mathf.RoundToInt((cellZ + (Random01(cellX, 1, cellZ, 27) - 0.5f) * 0.5f) * RegionSize));
+        }
+
+        /// <summary>True if no arch stands in the way of a village, no ravine is open there and no mine comes up into it.</summary>
+        bool IsFree(Vector3Int center)
+        {
+            const float reach = ArchReach + Village.Radius;
+            for (int cz = Mathf.FloorToInt((center.z - reach) / ArchCell); cz <= Mathf.FloorToInt((center.z + reach) / ArchCell); cz++)
+            for (int cx = Mathf.FloorToInt((center.x - reach) / ArchCell); cx <= Mathf.FloorToInt((center.x + reach) / ArchCell); cx++)
+            {
+                if (!(ArchIn(cx, cz) is Arch arch)) continue;
+                float dx = arch.X - center.x, dz = arch.Z - center.z, apart = Village.Radius + arch.Radius + 12f;
+                if (dx * dx + dz * dz < apart * apart) return false;
+            }
+            if (ravines != null && ravines.IsOpenWithin(center.x, center.z, Village.Reach)) return false;
+            return mines == null || mines.LeavesRoom(center, Village.Reach, 7);
         }
 
         // Arches
@@ -658,6 +738,7 @@ namespace MinerBuilder
                 Column column = Map(x, z);
                 if (Random01(cx, 0, cz, 56) >= TreeChance(column, wx, wz) || IsCliff(x, z) || IsUnderArch(wx, wz) || column.Ground < column.Water) continue;
                 if (IsUndermined(column, wx, wz) || mines != null && mines.IsAtEntrance(wx, wz)) continue;
+                if (near.Exists(village => village.KeepsTreesAway(wx, wz))) continue;
                 trees.Add(new Tree { X = x, Y = column.Ground + 1, Z = z, WorldX = wx, WorldZ = wz, Region = column.Region });
             }
         }

@@ -34,6 +34,7 @@ namespace MinerBuilder
                 case Blocks.DaisyGrass:
                 case Blocks.LavenderGrass:
                 case Blocks.PetalGrass: return Blocks.TallGrass;
+                case Blocks.TilledSoil:
                 case Blocks.GoldenGrass: return Blocks.GoldenTallGrass;
                 default: return Blocks.Air;
             }
@@ -67,7 +68,10 @@ namespace MinerBuilder
                 // Mostly there is nothing to do yet, so that is found out first.
                 if (Steps(spot, from, age) == 0) continue;
                 double sprouts = SproutsAt(spot, out int tallest);
-                if (sprouts >= age || !FindGround(chunk, column, out Vector3Int place, out ushort plant)) continue;
+                if (!FindGround(chunk, column, out Vector3Int place, out ushort plant)) continue;
+                // Fields grow everywhere, and to their full height.
+                if (chunk[place.x, place.y - 1, place.z] == Blocks.TilledSoil) (sprouts, tallest) = (0, Growth.Stages);
+                if (sprouts >= age) continue;
 
                 int stage = chunk.GetStage(place.x, place.y, place.z);
                 if (stage == 0 && chunk[place.x, place.y, place.z] != Blocks.Air || stage >= tallest) continue;

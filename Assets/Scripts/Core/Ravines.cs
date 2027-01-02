@@ -122,10 +122,15 @@ namespace MinerBuilder
         public bool IsHollow(in Slice slice, int y) => slice.IsHollow(noise, y);
 
         /// <summary>True on top of a ravine that is open to the sky, or up to some blocks away from its walls.</summary>
-        public bool IsOpenAt(int x, int z, float around = 0f)
+        public bool IsOpenAt(int x, int z, float around = 0f) => IsOpen(x, z, around, Reach);
+
+        /// <summary>The same for a larger distance, which needs to look at more squares.</summary>
+        public bool IsOpenWithin(int x, int z, int distance) => IsOpen(x, z, distance, Reach + distance);
+
+        bool IsOpen(int x, int z, float around, int reach)
         {
-            for (int cz = CellOf(z - Reach); cz <= CellOf(z + Reach); cz++)
-            for (int cx = CellOf(x - Reach); cx <= CellOf(x + Reach); cx++)
+            for (int cz = CellOf(z - reach); cz <= CellOf(z + reach); cz++)
+            for (int cx = CellOf(x - reach); cx <= CellOf(x + reach); cx++)
             {
                 Ravine ravine = RavineAt(new Vector3Int(cx, 0, cz));
                 if (ravine != null && DistanceTo(ravine, x, z, Bumps + around, out _) < ravine.Width + Bumps / 2f + around) return true;

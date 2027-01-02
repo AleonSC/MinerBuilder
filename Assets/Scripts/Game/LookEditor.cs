@@ -138,7 +138,7 @@ namespace MinerBuilder
 
         void SetColor(Color32 value)
         {
-            // Picking up a see-through pixel of a plant makes it an eraser.
+            // Picking up a see-through pixel makes it an eraser.
             value.a = value.a < 128 ? (byte)0 : (byte)255;
             color = value;
             colorBox.color = value;

@@ -21,12 +21,12 @@ namespace MinerBuilder
         [SerializeField] Transform viewer;
 
         /// <summary>
-        /// What shows one chunk. Those without water, lava or plants keep null for that part. Deep holds the caves far
+        /// What shows one chunk. Those without water, lava, plants or glass keep null for that part. Deep holds the caves far
         /// below and Lava belongs to it.
         /// </summary>
         sealed class ChunkView
         {
-            public MeshFilter Land, Water, Plants, Deep, Lava;
+            public MeshFilter Land, Water, Plants, Glass, Deep, Lava;
             /// <summary>Places just above the lava.</summary>
             public readonly List<Vector3> Glow = new List<Vector3>();
         }
@@ -43,7 +43,8 @@ namespace MinerBuilder
         readonly List<(Vector2Int Coord, Chunk Chunk)> made = new List<(Vector2Int, Chunk)>();
         // Chunks that have to be read from the save instead of generated.
         readonly HashSet<Vector2Int> saved = new HashSet<Vector2Int>();
-        readonly MeshData meshData = new MeshData(), waterData = new MeshData(), lavaData = new MeshData(), deepData = new MeshData(), plantData = new MeshData();
+        readonly MeshData meshData = new MeshData(), waterData = new MeshData(), lavaData = new MeshData(), deepData = new MeshData(), plantData = new MeshData(),
+            glassData = new MeshData();
         Material material, water, lava, plants;
         int viewRadius;
         LandWorkers workers;
@@ -53,9 +54,11 @@ namespace MinerBuilder
         public VoxelWorld World { get; private set; }
         public WorldFolder Folder { get; private set; }
         public WorldState State { get; private set; }
+        /// <summary>What untouched land is made by. Only for the main thread, the workers have their own.</summary>
+        public LandGenerator Land { get; private set; }
 
-        /// <summary>The light that something loose has at a point in the world. A torch shines by itself.</summary>
-        public Color32 LightOn(Vector3 point, ushort id = Blocks.Air) => Blocks.Get(id).IsTorch ? Lighting.Shining : World.Light.Blend(point);
+        /// <summary>The light that something loose has at a point in the world. Torches and lanterns shine by themselves.</summary>
+        public Color32 LightOn(Vector3 point, ushort id = Blocks.Air) => Blocks.Get(id).Glow > 0 ? Lighting.Shining : World.Light.Blend(point);
         /// <summary>False if this world's save couldn't be read, so writing would destroy it.</summary>
         public bool CanSave { get; private set; }
         public BlockLooks Looks { get; private set; }
@@ -111,7 +114,7 @@ namespace MinerBuilder
             fitsSave = CanSave;
 
             State ??= new WorldState { Seed = newWorldSeed != 0 ? newWorldSeed : new System.Random().Next(1, int.MaxValue) };
-            LandGenerator terrain = LandGenerator.Create(State.Land, State.Seed, State.Biomes);
+            LandGenerator terrain = Land = LandGenerator.Create(State.Land, State.Seed, State.Biomes);
             World = new VoxelWorld((chunk, coord) =>
             {
                 if (!LoadChunk(chunk, coord, terrain)) terrain.Generate(chunk, coord);
@@ -340,6 +343,7 @@ namespace MinerBuilder
             if (view.Land != null) Destroy(view.Land.sharedMesh);
             if (view.Water != null) Destroy(view.Water.sharedMesh);
             if (view.Plants != null) Destroy(view.Plants.sharedMesh);
+            if (view.Glass != null) Destroy(view.Glass.sharedMesh);
             if (view.Deep != null) Destroy(view.Deep.sharedMesh);
             if (view.Lava != null) Destroy(view.Lava.sharedMesh);
         }
@@ -352,6 +356,8 @@ namespace MinerBuilder
             ShowPart(waterData, ref view.Water, "Water", view.Land.transform, water);
             ShowPart(lavaData, ref view.Lava, "Lava", view.Deep.transform, lava);
             ShowPlants(coord, view);
+            ChunkMesher.BuildGlass(World, Looks, coord, glassData);
+            ShowPart(glassData, ref view.Glass, "Glass", view.Land.transform, plants);
 
             Underground.FindGlow(lavaData, view.Glow);
             Vector3 corner = view.Land.transform.position;
