@@ -71,7 +71,7 @@ namespace MinerBuilder
             return carved;
         }
 
-        /// <summary>Another block with the same voxels.</summary>
+        /// <summary>Another block with the same voxels, to change without changing this. Mines use the same one in many places.</summary>
         public CarvedBlock Copy()
         {
             var copy = new CarvedBlock { coveredSides = coveredSides, quadsStale = quadsStale };

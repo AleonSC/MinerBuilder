@@ -82,7 +82,7 @@ Older worlds start without any, and it comes up as you play.
 |---|---|
 | Caves | Everywhere below the ground. Some open at the surface or in the side of a cliff |
 | Ravines | Long, narrow cracks, about 30 to 60 blocks deep. Some are open to the sky, usually with one within 250 blocks of the start. Others are hidden far below, some with lava along the bottom |
-| Mineshafts | Look for a plank roof on four posts. Stairs lead down to a maze of passages and halls on several floors, up to 200 blocks across. There is almost always an entrance within 220 blocks of the start |
+| Mineshafts | Look for a pitched plank roof on four posts. Braced timber holds up the passages, except where it fell down. Stairs lead down to a maze of passages and halls on several floors, up to 200 blocks across. There is almost always an entrance within 220 blocks of the start |
 | Deep mines | Far below the others, without stairs. Dig down, or follow a cave that runs into one. There is always one within 200 blocks of the start, at least 40 blocks down |
 | Chests | In some of the mines' dead ends, with coal ore, iron, planks and now and then an iron tool. Deep mines have more |
 | Lava | In lakes, more than 25 blocks below the lowest ground, and in every cave near bedrock |
@@ -92,7 +92,7 @@ Older worlds start without any, and it comes up as you play.
 - Lava burns anything you drop in it. It hurts you and slows you down. Hold Space to get out.
 - Dig next to lava and it runs in and down. Where it meets water they turn to stone.
 
-Only new worlds have these. Older ones keep the ground they started with: those from before deep mines have smaller mines, and those from before ravines have none.
+Only new worlds have these. Older ones keep the ground they started with: those from before deep mines have smaller mines, those from before ravines have none, and those from before chiselled supports have mines held up by whole logs and planks.
 
 ## Light
 
@@ -346,7 +346,7 @@ Land is generated on other threads by `LandWorkers.cs`, each with its own genera
 
 Land far behind the player is taken out of memory by `VoxelWorld.Forget` and made again, or read from the save, when it is needed. So whatever changes a chunk has to mark it with `MarkUnsaved`, or the change is lost. Chunks with pipes or running machines stay, because those go on while the player is away. Never look at far places every frame, or they are made again each time.
 
-**Change what is underground:** how wide tunnels are and how common lava lakes are is at the top of `Caves.cs` and in its `FindLakes`. How common, long and wide ravines are is at the top of `Ravines.cs`, how deep in its `LayOut`, and `Landscape.SplitAt` decides where they may be open. `Mineshafts.cs` has the size of the mines at its top, their passages in `Sprawl` and `TryAdd` and what is in the chests in `AddChest`. `Landscape.CaveRoof` decides where caves may reach the surface. All of this changes existing worlds too, wherever nobody has built or mined.
+**Change what is underground:** how wide tunnels are and how common lava lakes are is at the top of `Caves.cs` and in its `FindLakes`. How common, long and wide ravines are is at the top of `Ravines.cs`, how deep in its `LayOut`, and `Landscape.SplitAt` decides where they may be open. `Mineshafts.cs` has the size of the mines at its top, their passages in `Sprawl` and `TryAdd` and what is in the chests in `AddChest`. `MineSupports.cs` has the shapes of the wood that holds them up, in voxels. `Landscape.CaveRoof` decides where caves may reach the surface. All of this changes existing worlds too, wherever nobody has built or mined.
 
 **Change the villages:** each style has its own file, such as `MeadowVillage.cs`. `Plan` says where houses and paths go, and `Build` puts them up with the tools in `VillageKit.cs`, which can also carve single bits. What they share is in `Village.cs`, and `Villages.cs` picks the places. A building needs an `AddSpot` in it or in front of it for villagers to go there. This changes existing worlds too, wherever nobody has built or mined.
 

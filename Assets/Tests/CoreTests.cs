@@ -67,7 +67,7 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
-        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(LandGenerator.Biomes, LandGenerator.Regions, LandGenerator.HollowRegions, LandGenerator.SprawlingMines, LandGenerator.TallGrass, LandGenerator.SplitGround, LandGenerator.Villages)] byte land)
+        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(LandGenerator.Biomes, LandGenerator.Regions, LandGenerator.HollowRegions, LandGenerator.SprawlingMines, LandGenerator.TallGrass, LandGenerator.SplitGround, LandGenerator.Villages, LandGenerator.ChiselledMines)] byte land)
         {
             var a = new VoxelWorld(LandGenerator.Create(land, 5, Biome.All).Generate);
             var b = new VoxelWorld(LandGenerator.Create(land, 5, Biome.All).Generate);
@@ -446,6 +446,106 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
+        public void MineSupports_AreChiselledOnlyInNewWorlds()
+        {
+            var kinds = new Dictionary<ushort, int>();
+            int[] carved = { 0, 0 };
+            for (int i = 0; i < 2; i++)
+            {
+                var world = new VoxelWorld(new Landscape(3, i == 0 ? LandGenerator.SplitGround : LandGenerator.ChiselledMines).Generate);
+                for (int z = 0; z < 208; z++)
+                for (int x = 0; x < 208; x++)
+                for (int y = Caves.LavaLevel; y < TerrainGenerator.AddedDepth + 90; y++)
+                {
+                    var spot = new Vector3Int(x, y, z);
+                    if (world.GetCarved(spot) == null) continue;
+                    carved[i]++;
+                    world.CountVoxels(spot, kinds);
+                }
+            }
+            Assert.AreEqual(0, carved[0], "worlds from before stay as they are");
+            Assert.Greater(carved[1], 1000);
+            foreach (ushort kind in new[] { Blocks.Log, Blocks.Planks, Blocks.Iron, Blocks.Stone }) Assert.IsTrue(kinds.ContainsKey(kind), Blocks.Get(kind).Name);
+        }
+
+        [Test]
+        public void MineSupports_LeaveRoomToWalk([Values(0, 1, 2, 3)] int turn)
+        {
+            Vector3Int forward = ChunkMesher.Directions[2 + turn], right = new Vector3Int(forward.z, 0, -forward.x);
+            var supports = new MineSupports();
+
+            // Walks the whole length of a passage with nothing in it but this.
+            bool CanPass(MineSupports.Piece piece, int side, int height)
+            {
+                var world = new VoxelWorld((chunk, coord) => { });
+                foreach (KeyValuePair<Vector3Int, CarvedBlock> cell in piece.Cells)
+                {
+                    Vector3Int spot = cell.Key + Vector3Int.up * 20;
+                    Vector3Int across = Vector3Int.Scale(cell.Key, right);
+                    Assert.LessOrEqual(Mathf.Abs(across.x + across.z), 1, "stays inside");
+                    Assert.That(cell.Key.y, Is.InRange(0, height - 1), "stays inside");
+                    world.GetChunk(VoxelWorld.ChunkOf(spot.x, spot.z)).SetCarved(spot.x & Chunk.Mask, spot.y, spot.z & Chunk.Mask, cell.Value);
+                }
+                for (float step = -2f; step < 4f; step += 0.05f)
+                {
+                    Vector3 feet = new Vector3(0.5f, 20.01f, 0.5f) + (Vector3)forward * step + (Vector3)right * side;
+                    if (!VoxelPhysics.IsFree(world, BodyAt(feet.x, feet.y, feet.z))) return false;
+                }
+                return true;
+            }
+
+            for (int i = 0; i < MineSupports.Variants; i++) Assert.IsTrue(CanPass(supports.Frame(forward, i), 0, 3));
+            Assert.IsTrue(CanPass(supports.StairsFrame(forward), 0, 4));
+            for (int i = 0; i < 2; i++)
+            {
+                MineSupports.Piece fallen = supports.Fallen(forward, i);
+                int free = i == 0 ? -1 : 1;
+                Assert.IsTrue(CanPass(fallen, free, 3));
+                Assert.IsFalse(CanPass(fallen, -free, 3), "the post there still stands");
+                // Monsters go around every block with something in it.
+                foreach (Vector3Int cell in fallen.Cells.Keys) Assert.AreNotEqual(right * free, Vector3Int.Scale(cell, new Vector3Int(Mathf.Abs(right.x), 0, Mathf.Abs(right.z))));
+            }
+        }
+
+        [Test]
+        public void MineSupports_CuttingOneLeavesTheOthersWhole()
+        {
+            var world = new VoxelWorld(new Landscape(3).Generate);
+            // Places that share the very same voxels.
+            var places = new Dictionary<CarvedBlock, List<Vector3Int>>();
+            for (int z = 0; z < 208; z++)
+            for (int x = 0; x < 208; x++)
+            for (int y = Caves.LavaLevel; y < TerrainGenerator.AddedDepth + 90; y++)
+            {
+                var spot = new Vector3Int(x, y, z);
+                CarvedBlock carved = world.GetCarved(spot);
+                if (carved == null) continue;
+                if (!places.TryGetValue(carved, out List<Vector3Int> same)) places.Add(carved, same = new List<Vector3Int>());
+                same.Add(spot);
+            }
+            Assert.Less(places.Count, 1000, "made once, used everywhere");
+            List<Vector3Int> most = places.Values.OrderByDescending(same => same.Count).First();
+            Assert.Greater(most.Count, 20);
+
+            Dictionary<ushort, int> Count(Vector3Int spot)
+            {
+                var counts = new Dictionary<ushort, int>();
+                world.CountVoxels(spot, counts);
+                return counts;
+            }
+            Dictionary<ushort, int> before = Count(most[1]);
+            ushort kind = before.Keys.First();
+            world.SetLook(most[0], kind, 3);
+            world.RemoveCube(most[0] * CarvedBlock.Size, CarvedBlock.Size);
+            Assert.AreEqual(Blocks.Air, world.GetBlock(most[0]));
+            CollectionAssert.AreEquivalent(before, Count(most[1]));
+            CarvedBlock other = world.GetCarved(most[1]);
+            for (int y = 0; y < 16; y++)
+            for (int z = 0; z < 16; z++)
+            for (int x = 0; x < 16; x++) Assert.AreEqual(BlockLooks.Follow, other.GetLook(x, y, z));
+        }
+
+        [Test]
         public void Ravines_SplitTheGroundNearTheStart()
         {
             for (int seed = 1; seed <= 12; seed++)
@@ -457,8 +557,10 @@ namespace MinerBuilder.Tests
                 var before = new VoxelWorld(new Landscape(seed, LandGenerator.TallGrass).Generate);
                 Vector3Int middle = line[line.Count / 2];
                 int top = world.SurfaceY(middle.x, middle.z);
-                // Only a mine's bridge can be in the way.
-                if (world.GetBlock(middle.x, top - 1, middle.z) != Blocks.Planks) Assert.Less(top, middle.y + 3, $"seed {seed}: nothing is above the floor");
+                // Only a mine's bridge can be in the way, or what stands on it.
+                int above = top - 1;
+                while (world.GetBlock(middle.x, above, middle.z) is Blocks.Carved or Blocks.Air) above--;
+                if (world.GetBlock(middle.x, above, middle.z) != Blocks.Planks) Assert.Less(top, middle.y + 3, $"seed {seed}: nothing is above the floor");
                 Assert.Greater(before.SurfaceY(middle.x, middle.z), middle.y + 30, $"seed {seed}: it is deep");
 
                 int open = 0;

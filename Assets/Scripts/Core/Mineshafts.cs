@@ -72,6 +72,8 @@ namespace MinerBuilder
         readonly SeedNoise noise;
         readonly System.Func<int, int, Ground> groundAt;
         readonly bool sprawling;
+        // Null where mines are held up by whole logs and planks.
+        readonly MineSupports supports;
         readonly int cellSize;
         // By square, and with a Y of 1 for the deep ones.
         readonly Dictionary<Vector3Int, Mine> mines = new Dictionary<Vector3Int, Mine>();
@@ -84,11 +86,15 @@ namespace MinerBuilder
         Vector3Int lowest, highest;
         readonly List<Opening> openings = new List<Opening>();
 
-        /// <summary>Worlds from before mines sprawled keep their smaller ones, and have none far below.</summary>
-        public Mineshafts(int seed, bool sprawling, System.Func<int, int, Ground> groundAt)
+        /// <summary>
+        /// Worlds from before mines sprawled keep their smaller ones, and have none far below. Those from before supports
+        /// were chiselled keep the ones made of whole blocks.
+        /// </summary>
+        public Mineshafts(int seed, bool sprawling, bool chiselled, System.Func<int, int, Ground> groundAt)
         {
             this.sprawling = sprawling;
             cellSize = sprawling ? Cell : OldCell;
+            if (chiselled) supports = new MineSupports();
             noise = new SeedNoise(seed);
             this.groundAt = groundAt;
         }
@@ -435,7 +441,10 @@ namespace MinerBuilder
         static bool IsNear(in Passage passage, Vector3Int corner)
         {
             BoxOf(passage, out Vector3Int low, out Vector3Int high);
-            return high.x + 1 >= corner.x && low.x - 1 < corner.x + Chunk.Size && high.z + 1 >= corner.z && low.z - 1 < corner.z + Chunk.Size;
+            // The roof over the stairs reaches a bit further out.
+            int around = passage.IsEntrance ? 2 : 1;
+            return high.x + around >= corner.x && low.x - around < corner.x + Chunk.Size
+                && high.z + around >= corner.z && low.z - around < corner.z + Chunk.Size;
         }
 
         /// <summary>Holds back lava with rock where a passage runs into it. Caves stay open.</summary>
@@ -473,6 +482,11 @@ namespace MinerBuilder
             }
 
             if (passage.HasChest) AddChest(chunk, passage.End, corner, deep);
+            if (supports != null)
+            {
+                AddSupports(chunk, corner, passage, right);
+                return;
+            }
             if (passage.Side > 1)
             {
                 // A room has a post near each corner.
@@ -495,6 +509,71 @@ namespace MinerBuilder
 
             if (passage.IsEntrance) AddPorch(chunk, corner, passage, right);
         }
+
+        /// <summary>Puts in chiselled supports. They only fill what was dug, so the rock around them stays whole.</summary>
+        void AddSupports(Chunk chunk, Vector3Int corner, in Passage passage, Vector3Int right)
+        {
+            if (passage.Side > 1)
+            {
+                Place(chunk, passage.Start - corner, supports.Hall(passage.Forward, passage.Length));
+                return;
+            }
+
+            int last = passage.IsEntrance ? passage.Length - 5 : passage.Length - 1;
+            for (int step = 2; step < last; step += 5)
+            {
+                Vector3Int foot = passage.At(step);
+                float pick = noise.Random01(foot.x, foot.y, foot.z, 114);
+                MineSupports.Piece piece;
+                if (noise.Random01(foot.x, foot.y, foot.z, 111) < 0.15f)
+                {
+                    // On stairs and next to a chest, one that fell down is gone.
+                    if (passage.Slope != 0 || step + 3 >= passage.Length) continue;
+                    piece = supports.Fallen(passage.Forward, pick < 0.5f ? 0 : 1);
+                }
+                else piece = passage.Slope != 0 ? supports.StairsFrame(passage.Forward) : supports.Frame(passage.Forward, (int)(pick * MineSupports.Variants));
+                Place(chunk, foot - corner, piece);
+            }
+
+            if (passage.IsEntrance) AddCarvedPorch(chunk, corner, passage, right);
+        }
+
+        static void Place(Chunk chunk, Vector3Int at, MineSupports.Piece piece)
+        {
+            foreach (KeyValuePair<Vector3Int, CarvedBlock> cell in piece.Cells)
+            {
+                Vector3Int spot = at + cell.Key;
+                if (IsOpen(chunk, spot)) chunk.SetCarved(spot.x, spot.y, spot.z, cell.Value);
+            }
+        }
+
+        /// <summary>A pitched roof on braced posts where the stairs come out.</summary>
+        void AddCarvedPorch(Chunk chunk, Vector3Int corner, in Passage passage, Vector3Int right)
+        {
+            Vector3Int end = passage.End - corner, forward = passage.Forward;
+            // It has to show in the side of a cliff too, so its front makes room for itself.
+            MineSupports.Piece porch = supports.Porch(forward);
+            foreach (KeyValuePair<Vector3Int, CarvedBlock> cell in porch.Cells)
+            {
+                Vector3Int spot = end + cell.Key;
+                bool front = Vector3Int.Scale(cell.Key, forward) == Vector3Int.zero;
+                if (front && IsInside(spot) || IsOpen(chunk, spot)) chunk.SetCarved(spot.x, spot.y, spot.z, cell.Value);
+            }
+
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3Int post = end + right * (i % 2 == 0 ? 2 : -2) - forward * (i < 2 ? 0 : 3) + Vector3Int.up * 2;
+                if (!IsInside(post)) continue;
+                // Down to the ground, wherever that is.
+                int lowest = post.y;
+                while (lowest > end.y - 6 && IsOpen(chunk, new Vector3Int(post.x, lowest - 1, post.z))) lowest--;
+                for (int y = post.y; y >= lowest; y--)
+                    if (i < 2 && y > end.y || IsOpen(chunk, new Vector3Int(post.x, y, post.z)))
+                        chunk.SetCarved(post.x, y, post.z, supports.PorchPost(y == lowest));
+            }
+        }
+
+        static bool IsOpen(Chunk chunk, Vector3Int at) => IsInside(at) && Blocks.Get(chunk[at.x, at.y, at.z]).IsOpen;
 
         /// <summary>A little roof on posts where the stairs come out, which can be seen from far away.</summary>
         static void AddPorch(Chunk chunk, Vector3Int corner, in Passage passage, Vector3Int right)

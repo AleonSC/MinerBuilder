@@ -112,7 +112,7 @@ namespace MinerBuilder
             {
                 if (land >= SplitGround) ravines = new Ravines(seed, SplitAt);
                 caves = new Caves(seed, ravines);
-                mines = new Mineshafts(seed, land >= SprawlingMines, GroundAt);
+                mines = new Mineshafts(seed, land >= SprawlingMines, land >= ChiselledMines, GroundAt);
             }
             if (land >= TallGrass) grass = new GrassPatches(seed);
             // The meadow stays first, so that is where the player starts.
