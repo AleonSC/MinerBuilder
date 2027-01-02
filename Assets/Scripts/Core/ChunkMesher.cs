@@ -296,6 +296,25 @@ namespace MinerBuilder
                 AddFace(mesh, d, middle + (Corners[d][0] - Vector3.one * 0.5f) * size, Vector2.one * size, uv);
         }
 
+        /// <summary>Adds a thin square that is seen from both sides and shows a few pixels of a block's top.</summary>
+        public static void AddLeaf(MeshData mesh, FallingLeaf leaf, Vector3 middle, float size, BlockLook look)
+        {
+            // Squares of two pixels each. They stay away from the edge, which some styles draw darker.
+            const int across = 6;
+            const float piece = 2f / CarvedBlock.Size;
+            Rect uv = UvRect(look.Top, (leaf.Part % across + 1) * piece, (leaf.Part / across % across + 1) * piece, piece, piece);
+
+            float sin = Mathf.Sin(leaf.Turn), cos = Mathf.Cos(leaf.Turn);
+            Vector3 up = new Vector3(sin, 0f, cos) * Mathf.Cos(leaf.Tip) + Vector3.up * Mathf.Sin(leaf.Tip);
+            var right = new Vector3(cos, 0f, -sin);
+            right = right * Mathf.Cos(leaf.Roll) + Vector3.Cross(up, right) * Mathf.Sin(leaf.Roll);
+            Vector3 normal = Vector3.Cross(up, right);
+            up *= size * leaf.Size;
+            right *= size * leaf.Size;
+            AddSquare(mesh, middle - (up + right) * 0.5f, up, right, normal, uv);
+            AddSquare(mesh, middle - (up - right) * 0.5f, up, -right, -normal, uv);
+        }
+
         /// <summary>
         /// Adds an arm that points up, in the space from 0 to 1. Its tile has the four sides next to each other in
         /// the lower 12 rows, fist up. Above those are the front of the fist and the other end, from the left.
@@ -360,16 +379,21 @@ namespace MinerBuilder
 
         internal static void AddFace(MeshData mesh, int direction, Vector3 bottomLeft, Vector2 size, Rect uv)
         {
-            int first = mesh.Vertices.Count;
             Vector3 up = (Corners[direction][1] - Corners[direction][0]) * size.y;
             Vector3 right = (Corners[direction][3] - Corners[direction][0]) * size.x;
+            AddSquare(mesh, bottomLeft, up, right, Directions[direction], uv);
+        }
+
+        static void AddSquare(MeshData mesh, Vector3 bottomLeft, Vector3 up, Vector3 right, Vector3 normal, Rect uv)
+        {
+            int first = mesh.Vertices.Count;
             mesh.Vertices.Add(bottomLeft);
             mesh.Vertices.Add(bottomLeft + up);
             mesh.Vertices.Add(bottomLeft + up + right);
             mesh.Vertices.Add(bottomLeft + right);
             for (int i = 0; i < 4; i++)
             {
-                mesh.Normals.Add(Directions[direction]);
+                mesh.Normals.Add(normal);
                 mesh.Colors.Add(mesh.Light);
             }
 
