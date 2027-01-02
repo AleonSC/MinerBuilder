@@ -25,15 +25,22 @@ namespace MinerBuilder
         float headDrop;
         int controlFrame;
         bool grounded, pushing;
+        readonly Stride stride = new Stride();
         AirView air;
 
         /// <summary>Raised with the speed of the fall when the player comes down.</summary>
         public event System.Action<float> Landed;
 
+        /// <summary>Raised when a foot comes down while walking.</summary>
+        public event System.Action Stepped;
+
         public Health Health { get; } = new Health();
 
         /// <summary>True while standing or walking on something.</summary>
         public bool Grounded => grounded;
+
+        /// <summary>How far walking moves the view from where it rests: to the right, and up. Zero if that is turned off.</summary>
+        public Vector2 Bob => BobSetting.On ? stride.Bob : Vector2.zero;
 
         /// <summary>False while the mouse is free, for example after pressing Escape.</summary>
         public bool HasControl { get; private set; }
@@ -195,11 +202,12 @@ namespace MinerBuilder
             grounded = blocked && wanted.y < 0f;
             if (landed) Landed?.Invoke(-fallSpeed);
             if (blocked) fallSpeed = 0f;
+            if (stride.Tick(new Vector2(motion.x, motion.z).magnitude, grounded, dt)) Stepped?.Invoke();
 
             // The body goes up a step at once, so let the camera catch up smoothly.
             if (motion.y > 0f && wanted.y < 0f) headDrop += motion.y;
             headDrop = Mathf.MoveTowards(headDrop, 0f, Mathf.Max(headDrop * 12f, 0.5f) * dt);
-            head.localPosition = headRest + Vector3.down * headDrop;
+            head.localPosition = headRest + Vector3.down * headDrop + (Vector3)Bob;
             if (lava > 0f) Health.Take(LavaDamage);
         }
 

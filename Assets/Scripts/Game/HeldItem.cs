@@ -16,6 +16,8 @@ namespace MinerBuilder
         static readonly Vector3 Elbow = new Vector3(0.1f, -0.15f, -0.25f);
         static readonly Vector3 ArmTurn = new Vector3(58f, -24f, 0f);
         const float ArmSize = 0.6f;
+        // The hand already moves with the head, and swings this much further.
+        const float ExtraBob = 0.3f;
 
         [SerializeField] WorldView worldView;
         [SerializeField] PlayerController player;
@@ -91,7 +93,8 @@ namespace MinerBuilder
             Swing.Pose pose = swing.Current;
             Quaternion turn = Quaternion.Euler(pose.Turn);
             Vector3 pivot = bare ? Elbow : Grip;
-            hand.localPosition = (bare ? ArmPlace : Place) + pose.Offset + pivot - turn * pivot + Vector3.down * (0.15f * (1f - raised));
+            hand.localPosition = (bare ? ArmPlace : Place) + pose.Offset + pivot - turn * pivot + Vector3.down * (0.15f * (1f - raised))
+                + (Vector3)player.Bob * ExtraBob;
             hand.localRotation = bare ? turn * Quaternion.Euler(ArmTurn) : turn;
         }
     }
