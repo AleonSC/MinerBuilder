@@ -34,7 +34,7 @@ namespace MinerBuilder
             MeshData before = shape;
             Show(atlas.Texture, ChunkMesher.TileRect(look.Top), ChunkMesher.TileRect(look.Side));
             BlockType type = Blocks.Get(block);
-            flat = type.IsPicture || type.IsPlant;
+            flat = type.IsPicture;
             if (!type.IsPipe && !type.IsBits && !type.IsTorch) return;
             if (before != null && shapeLook == look && shapeBlock == block)
             {

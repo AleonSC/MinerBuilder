@@ -130,7 +130,7 @@ namespace MinerBuilder
                         AddCarved(mesh, looks, looks.Resolve(id, chunk.GetLook(x, y, z)), TorchShapes.Get(1), new Vector3(x, y, z) + move / CarvedBlock.Size, 0);
                         continue;
                     }
-                    if (!Blocks.Get(id).Solid) continue;
+                    if (!Blocks.Get(id).Solid || Blocks.Get(id).IsGlass) continue;
 
                     int hidden = 0;
                     for (int d = 0; d < 6; d++)
@@ -176,8 +176,9 @@ namespace MinerBuilder
                     for (int d = 0; d < 6; d++)
                     {
                         if ((hidden & (1 << d)) != 0) continue;
+                        mesh.Light = Lighting.Shining;
                         AddFullFace(mesh, d, offset, TileRect(Tile(look, d)));
-                        LightFace(mesh, world.Light, block + Directions[d], d);
+                        if (Blocks.Get(id).Glow == 0) LightFace(mesh, world.Light, block + Directions[d], d);
                     }
                 }
             }
@@ -216,6 +217,62 @@ namespace MinerBuilder
                 Vector3Int place = Chunk.Local(plant.Key);
                 BlockLook look = looks.Resolve(chunk.At(plant.Key), chunk.GetLook(place.x, place.y, place.z));
                 AddPlant(mesh, world.Light, corner + place, place, PlantShapes.Height(plant.Value), look.Side);
+            }
+        }
+
+        /// <summary>Fills a mesh with only the glass of a chunk. Its pictures have see-through pixels and are seen from both sides.</summary>
+        public static void BuildGlass(VoxelWorld world, BlockLooks looks, Vector2Int coord, MeshData mesh)
+        {
+            mesh.Clear();
+            Chunk chunk = world.GetChunk(coord);
+            if (chunk.GlassCount == 0) return;
+            world.Light.Prepare(coord);
+            int count = chunk.Layers * Chunk.Size * Chunk.Size;
+            for (int i = 0; i < count; i++)
+            {
+                ushort id = chunk.At(i);
+                if (!Blocks.Get(id).IsGlass) continue;
+                Vector3Int place = Chunk.Local(i);
+                Vector3Int block = place + new Vector3Int(coord.x * Chunk.Size, 0, coord.y * Chunk.Size);
+                BlockLook look = looks.Resolve(id, chunk.GetLook(place.x, place.y, place.z));
+                if (Blocks.Get(id).IsPane)
+                {
+                    AddPane(mesh, world, block, place, look);
+                    continue;
+                }
+                for (int d = 0; d < 6; d++)
+                {
+                    // Glass next to glass looks like one piece.
+                    if (world.GetBlock(block + Directions[d]) == id || Covers(world, block, d)) continue;
+                    AddFullFace(mesh, d, place, TileRect(Tile(look, d)));
+                    LightFace(mesh, world.Light, block + Directions[d], d);
+                }
+            }
+        }
+
+        static bool Covers(VoxelWorld world, Vector3Int block, int direction)
+        {
+            Vector3Int beside = block + Directions[direction];
+            ushort id = world.GetBlock(beside);
+            return id == Blocks.Carved ? world.GetCarved(beside).CoversSide(direction ^ 1) : Blocks.IsOpaque(id);
+        }
+
+        static void AddPane(MeshData mesh, VoxelWorld world, Vector3Int block, Vector3 offset, BlockLook look)
+        {
+            int sides = world.PaneSides(block), hidden = sides;
+            for (int d = 0; d < 2; d++)
+            {
+                Vector3Int next = block + Directions[d];
+                bool pane = Blocks.Get(world.GetBlock(next)).IsPane && (sides & ~world.PaneSides(next)) == 0;
+                if (pane || Covers(world, block, d)) hidden |= 1 << d;
+            }
+            // Only the wide sides show the glass. The thin ones and the top show its edge.
+            foreach (CarvedBlock.Quad quad in PaneShapes.Get(sides).Quads)
+            {
+                int d = quad.Direction;
+                if (quad.Outer && (hidden & (1 << d)) != 0) continue;
+                AddQuad(mesh, quad, offset, d < 2 || quad.Width <= PaneShapes.Thickness ? look.Top : look.Side);
+                LightFace(mesh, world.Light, quad.Outer ? block + Directions[d] : block, d);
             }
         }
 
@@ -428,24 +485,31 @@ namespace MinerBuilder
         static void AddCarved(MeshData mesh, BlockLooks looks, BlockLook shared, CarvedBlock carved, Vector3 offset, int hidden,
             Lighting lighting = null, Vector3Int block = default)
         {
-            const float voxel = 1f / CarvedBlock.Size;
             foreach (CarvedBlock.Quad quad in carved.Quads)
             {
                 int d = quad.Direction;
                 if (quad.Outer && (hidden & (1 << d)) != 0) continue;
-
-                Vector3 normal = Directions[d];
-                Vector3 corner = Corners[d][0];
-                Vector3 up = Corners[d][1] - corner, right = Corners[d][3] - corner;
-                // The corner sits on the outside of the block. Push it in to this quad's layer.
-                int depth = d % 2 == 0 ? CarvedBlock.Mask - quad.Layer : quad.Layer;
-                Vector3 position = offset + corner + (right * quad.U + up * quad.V - normal * depth) * voxel;
-                Rect uv = UvRect(Tile(shared ?? looks.Resolve(quad.Id, quad.Look), d),
-                    quad.U * voxel, quad.V * voxel, quad.Width * voxel, quad.Height * voxel);
-                AddFace(mesh, d, position, new Vector2(quad.Width, quad.Height) * voxel, uv);
+                bool shines = lighting != null && Blocks.Get(quad.Id).Glow > 0;
+                if (shines) mesh.Light = Lighting.Shining;
+                AddQuad(mesh, quad, offset, Tile(shared ?? looks.Resolve(quad.Id, quad.Look), d));
                 // What is on the outside is lit from the block next to it, and the rest from in here.
-                if (lighting != null) LightFace(mesh, lighting, quad.Outer ? block + Directions[d] : block, d);
+                if (lighting != null && !shines) LightFace(mesh, lighting, quad.Outer ? block + Directions[d] : block, d);
             }
+        }
+
+        /// <summary>Adds one flat piece of a carved block with its part of a tile.</summary>
+        static void AddQuad(MeshData mesh, CarvedBlock.Quad quad, Vector3 offset, int tile)
+        {
+            const float voxel = 1f / CarvedBlock.Size;
+            int d = quad.Direction;
+            Vector3 normal = Directions[d];
+            Vector3 corner = Corners[d][0];
+            Vector3 up = Corners[d][1] - corner, right = Corners[d][3] - corner;
+            // The corner sits on the outside of the block. Push it in to this quad's layer.
+            int depth = d % 2 == 0 ? CarvedBlock.Mask - quad.Layer : quad.Layer;
+            Vector3 position = offset + corner + (right * quad.U + up * quad.V - normal * depth) * voxel;
+            Rect uv = UvRect(tile, quad.U * voxel, quad.V * voxel, quad.Width * voxel, quad.Height * voxel);
+            AddFace(mesh, d, position, new Vector2(quad.Width, quad.Height) * voxel, uv);
         }
 
         static int Tile(BlockLook look, int direction) => direction == 0 ? look.Top : direction == 1 ? look.Bottom : look.Side;

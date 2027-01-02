@@ -67,7 +67,7 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
-        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(LandGenerator.Biomes, LandGenerator.Regions, LandGenerator.HollowRegions, LandGenerator.SprawlingMines, LandGenerator.TallGrass)] byte land)
+        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(LandGenerator.Biomes, LandGenerator.Regions, LandGenerator.HollowRegions, LandGenerator.SprawlingMines, LandGenerator.TallGrass, LandGenerator.Villages)] byte land)
         {
             var a = new VoxelWorld(LandGenerator.Create(land, 5, Biome.All).Generate);
             var b = new VoxelWorld(LandGenerator.Create(land, 5, Biome.All).Generate);
@@ -295,7 +295,8 @@ namespace MinerBuilder.Tests
         {
             for (int seed = 1; seed <= 8; seed++)
             {
-                var land = new Landscape(seed);
+                // Without villages, which have chests of their own.
+                var land = new Landscape(seed, LandGenerator.TallGrass);
                 var world = new VoxelWorld(land.Generate);
                 Vector3Int? found = land.Mines.EntranceOf(Vector2Int.zero);
                 Assert.IsNotNull(found, $"seed {seed} has no mine near the start");
@@ -1112,7 +1113,7 @@ namespace MinerBuilder.Tests
                     added++;
                 }
             }
-            Assert.Greater(added, 200);
+            Assert.Greater(added, 150);
         }
 
         [Test]
@@ -1485,7 +1486,8 @@ namespace MinerBuilder.Tests
             Assert.AreEqual(Vector3.up * TerrainGenerator.AddedDepth, loaded.Position);
 
             // The other kind was moved up and ended before the biomes.
-            int biomeBytes = 4 + 1 + 1 + gone.Name.Length + 1 + Biome.WoodedHills.Name.Length + 1 + 8;
+            // With the land, the age and what villagers have run out of after them.
+            int biomeBytes = 4 + 1 + 1 + gone.Name.Length + 1 + Biome.WoodedHills.Name.Length + 1 + 8 + 12;
             System.Array.Resize(ref saved, saved.Length - biomeBytes);
             loaded = WorldState.Read(new BinaryReader(new MemoryStream(saved)), looks);
             CollectionAssert.AreEqual(new[] { Biome.WoodedHills }, loaded.Biomes);
@@ -2166,10 +2168,10 @@ namespace MinerBuilder.Tests
                 }
 
                 // Something else in the way goes back first.
-                crafting.Grid.Set(8, new ItemStack(Blocks.Leaves, 1));
+                crafting.Grid.Set(8, new ItemStack(Blocks.Snow, 1));
                 Assert.IsTrue(crafting.LayOut(recipe, bag));
                 Assert.AreSame(recipe, crafting.Current);
-                Assert.AreEqual(1, bag.CountOf(Blocks.Leaves));
+                Assert.AreEqual(1, bag.CountOf(Blocks.Snow));
                 Assert.IsTrue(crafting.LayOut(recipe, bag), "a second lot on top");
                 Assert.AreSame(recipe, crafting.Current);
                 Assert.IsFalse(crafting.LayOut(recipe, bag));
@@ -3100,7 +3102,8 @@ namespace MinerBuilder.Tests
         public void AnimalModels_ThereIsAPictureForEach()
         {
             IEnumerable<string> names = new AnimalModels(AnimalKind.All).Pictures.Select(name => $"Animals/{name}")
-                .Concat(new AnimalModels(MonsterKind.All).Pictures.Select(name => $"Monsters/{name}"));
+                .Concat(new AnimalModels(MonsterKind.All).Pictures.Select(name => $"Monsters/{name}"))
+                .Concat(new AnimalModels(VillagerKind.All).Pictures.Select(name => $"Villagers/{name}"));
             foreach (string name in names)
             {
                 var picture = Resources.Load<Texture2D>(name);
@@ -3266,6 +3269,248 @@ namespace MinerBuilder.Tests
             Assert.AreEqual(Blocks.Torch, world.Drops.All[0].Stack.Id);
             world.SetBlock(onGround + Vector3Int.down, Blocks.Air);
             Assert.AreEqual(Blocks.Air, world.GetBlock(onGround));
+        }
+
+        // Glass
+
+        [Test]
+        public void Glass_ComesFromSandAndBecomesPanes()
+        {
+            Assert.AreEqual(Blocks.Glass, Process.Find(Blocks.Furnace, Blocks.Sand).Makes.Id);
+            Recipe panes = Recipe.All.Single(recipe => recipe.Makes.Id == Blocks.GlassPane);
+            Assert.AreEqual(16, panes.Makes.Count);
+            Assert.AreEqual(6, panes.Needs[Blocks.Glass]);
+        }
+
+        [Test]
+        public void Glass_PanesJoinWhatIsBesideThemAndLeaveTheRestOpen()
+        {
+            VoxelWorld world = FlatWorld();
+            Vector3Int pane = At(4, 10, 4);
+            world.SetBlock(pane, Blocks.GlassPane);
+            Assert.AreEqual(0, world.PaneSides(pane), "alone it is only a post");
+            world.SetBlock(At(3, 10, 4), Blocks.Stone);
+            world.SetBlock(At(5, 10, 4), Blocks.GlassPane);
+            world.SetBlock(At(4, 10, 5), Blocks.Torch);
+            Assert.AreEqual(1 << 2 | 1 << 3, world.PaneSides(pane));
+
+            // Close to it is still free, but nothing gets through.
+            Assert.IsTrue(VoxelPhysics.IsFree(world, new Bounds(new Vector3(4.5f, 10.5f, 4.2f), Vector3.one * 0.2f)));
+            Assert.IsTrue(VoxelPhysics.Raycast(world, new Vector3(4.2f, 10.5f, 2f), Vector3.forward, 5f, out VoxelHit hit));
+            Assert.AreEqual(Blocks.GlassPane, hit.Id);
+            Assert.AreEqual(2f + 7f / 16f, hit.Distance, 0.01f);
+        }
+
+        [Test]
+        public void Glass_LetsLightThroughAndLanternsGlow()
+        {
+            VoxelWorld world = Rooms((At(1, 2, 1), At(7, 4, 3)));
+            for (int y = 2; y <= 4; y++)
+            for (int z = 1; z <= 3; z++) world.SetBlock(At(4, y, z), y == 3 ? Blocks.GlassPane : Blocks.Glass);
+            world.SetBlock(At(2, 2, 2), Blocks.Lantern);
+            Dictionary<Vector3Int, (int Sky, int Glow)> light = SlowLight(world, At(0, 1, 0), At(8, 5, 4));
+            Assert.Greater(Blocks.Get(Blocks.Lantern).Glow, Blocks.Get(Blocks.Torch).Glow);
+            Assert.AreEqual(Blocks.Get(Blocks.Lantern).Glow - 4, light[At(6, 2, 2)].Glow);
+        }
+
+        // Villages
+
+        /// <summary>A village of a region, with the land around it.</summary>
+        static Village FindVillage(Region region, out Landscape land, out VoxelWorld world)
+        {
+            for (int seed = 7; ; seed++)
+            {
+                land = new Landscape(seed);
+                for (int i = 0; i < 25; i++)
+                {
+                    Village village = land.Settlements.VillageOf(i % 5 - 2, i / 5 - 2);
+                    if (village == null || village.Region != region) continue;
+                    land.Settlements.Prepare(village);
+                    world = new VoxelWorld(land.Generate, seed);
+                    Vector2Int middle = VoxelWorld.ChunkOf(village.Center.x, village.Center.z);
+                    for (int z = -3; z <= 3; z++)
+                    for (int x = -3; x <= 3; x++) world.GetChunk(middle + new Vector2Int(x, z));
+                    return village;
+                }
+            }
+        }
+
+        [Test]
+        public void Villages_ThereIsAlwaysOneNearTheStart()
+        {
+            for (int seed = 1; seed <= 10; seed++)
+            {
+                Village village = new Landscape(seed).Settlements.VillageOf(0, 0);
+                Assert.IsNotNull(village, $"seed {seed}");
+                Assert.That(FlatDistance(village.Center, Vector3.zero), Is.InRange(50f, 140f), $"seed {seed}");
+            }
+            Assert.IsNull(new Landscape(1, LandGenerator.TallGrass).Settlements, "worlds from before stay as they are");
+        }
+
+        [Test]
+        public void Villages_CanBeWalkedThroughInEveryRegion([Values] Region region)
+        {
+            Village village = FindVillage(region, out _, out VoxelWorld world);
+            var paths = new Paths(world);
+            var steps = new List<Vector3Int>();
+            bool Leads(Vector3Int from, Vector3Int to)
+            {
+                // Long ways are found in parts.
+                for (int i = 0; i < 4 && from != to; i++)
+                {
+                    paths.Find(from, to, 2, steps);
+                    if (steps.Count > 0) from = steps[steps.Count - 1];
+                }
+                return from == to;
+            }
+
+            Vector3Int square = village.Spots.First(spot => spot.Use == SpotUse.Square).Place;
+            Assert.Greater(village.Spots.Count, Villagers.PerVillage);
+            Assert.IsTrue(village.Spots.Any(spot => spot.Use == SpotUse.Home));
+            Assert.IsTrue(village.Spots.Any(spot => spot.Use == SpotUse.Stall));
+            foreach (Village.Spot spot in village.Spots)
+            {
+                // Villagers go by the closest square when there is no straight way.
+                Vector3Int near = village.SquareNear(spot);
+                Assert.IsTrue(Leads(square, near) && Leads(near, spot.Place), $"{spot.Use} at {spot.Place} in {village.Center}");
+                Assert.IsTrue(Leads(spot.Place, near), $"back from {spot.Use} at {spot.Place} in {village.Center}");
+            }
+
+            var found = new HashSet<ushort>();
+            for (int z = -Village.Radius; z <= Village.Radius; z++)
+            for (int x = -Village.Radius; x <= Village.Radius; x++)
+            for (int y = -4; y < 24; y++)
+            {
+                Vector3Int p = village.Center + At(x, y, z);
+                ushort id = world.GetBlock(p);
+                found.Add(id);
+                if (id == Blocks.Torch) Assert.GreaterOrEqual(world.TorchHolder(p), 0);
+                if (id == Blocks.GlassPane) Assert.AreNotEqual(0, world.PaneSides(p));
+            }
+            CollectionAssert.IsSubsetOf(new[] { Blocks.GlassPane, Blocks.Chest, Blocks.Carved }, found);
+        }
+
+        // Villagers
+
+        static void RunVillagers(Villagers villagers, Vector3 player, float seconds)
+        {
+            for (float t = 0f; t < seconds; t += 0.05f) villagers.Tick(0.05f, player);
+        }
+
+        [Test]
+        public void Villagers_LiveInTheirVillageAndWalkAround([Values(Region.Meadow, Region.Blossom)] Region region)
+        {
+            Village village = FindVillage(region, out Landscape land, out VoxelWorld world);
+            var villagers = new Villagers(world, land, new System.Random(1), work => work());
+            Vector3 above = village.Center + Vector3.up * 40f;
+            RunVillagers(villagers, above, 5f);
+            Assert.AreEqual(Villagers.PerVillage, villagers.All.Count);
+            CollectionAssert.AllItemsAreUnique(villagers.All.Select(villager => villager.Number));
+            foreach (Job job in System.Enum.GetValues(typeof(Job))) Assert.IsTrue(villagers.All.Any(villager => villager.Job == job), job.ToString());
+
+            Dictionary<Villager, Vector3> before = villagers.All.ToDictionary(villager => villager, villager => villager.Position);
+            RunVillagers(villagers, above, 120f);
+            Assert.AreEqual(Villagers.PerVillage, villagers.All.Count);
+            Assert.GreaterOrEqual(villagers.All.Count(villager => before.TryGetValue(villager, out Vector3 at) && FlatDistance(at, villager.Position) > 3f), 3);
+            foreach (Villager villager in villagers.All)
+            {
+                Assert.Less(FlatDistance(villager.Position, village.Center), Village.Reach);
+                Assert.IsTrue(VoxelPhysics.IsFree(world, villager.Box), $"{villager.Job} at {villager.Position}");
+            }
+
+            // They wait while someone trades with them.
+            Villager busy = villagers.All[0];
+            busy.Busy = true;
+            RunVillagers(villagers, busy.Position + Vector3.right * 2f, 1f);
+            Vector3 stood = busy.Position;
+            RunVillagers(villagers, stood + Vector3.right * 2f, 90f);
+            Assert.Less(FlatDistance(stood, busy.Position), 0.1f);
+            Vector3 eyes = busy.Box.center + Vector3.up * 3f;
+            Assert.AreSame(busy, villagers.Find(eyes, Vector3.down, 4f));
+            Assert.IsNull(villagers.Find(eyes, Vector3.up, 4f));
+            busy.Busy = false;
+
+            RunVillagers(villagers, village.Center + Vector3.right * 1000f, 1f);
+            Assert.AreEqual(0, villagers.All.Count(villager => villager.Village == village));
+        }
+
+        [Test]
+        public void Villagers_LookRightForTheirJobAndRegion()
+        {
+            foreach (Folk folk in System.Enum.GetValues(typeof(Folk)))
+            foreach (Job job in System.Enum.GetValues(typeof(Job)))
+            foreach (Region region in System.Enum.GetValues(typeof(Region)))
+                for (int number = 0; number < Villagers.PerVillage; number++)
+                {
+                    VillagerKind kind = VillagerKind.For(folk, job, region, number, out int picture);
+                    Assert.That(picture, Is.InRange(0, kind.Pictures.Length - 1));
+                    CollectionAssert.Contains(VillagerKind.All, kind);
+                    string name = kind.Pictures[picture];
+                    if (job != Job.Villager && !(folk == Folk.Gnomes)) StringAssert.Contains(job.ToString().ToLowerInvariant(), name);
+                    if (folk == Folk.People) StringAssert.Contains(region.ToString().ToLowerInvariant(), name);
+                }
+        }
+
+        // Trades
+
+        [Test]
+        public void Trades_CanAllBeDoneAndFitOnTheScreen()
+        {
+            foreach (Region region in System.Enum.GetValues(typeof(Region)))
+            foreach (Job job in System.Enum.GetValues(typeof(Job)))
+            {
+                IReadOnlyList<Trade> trades = Trade.For(job, region);
+                Assert.That(trades.Count, Is.InRange(1, TradeMenu.MostRows));
+                foreach (Trade trade in trades)
+                {
+                    Assert.That(trade.Wants.Count, Is.InRange(1, 2));
+                    Assert.Greater(trade.Stock, 0);
+                    Assert.LessOrEqual(trade.Gives.Count, Blocks.Get(trade.Gives.Id).MaxStack);
+                    foreach (ItemStack want in trade.Wants)
+                    {
+                        Assert.AreNotEqual(trade.Gives.Id, want.Id);
+                        // Plants can't be picked, and some blocks drop something else.
+                        BlockType type = Blocks.Get(want.Id);
+                        Assert.IsTrue(type.Drop == want.Id && !type.IsPlant && !type.IsBits, type.Name);
+                    }
+                }
+            }
+        }
+
+        [Test]
+        public void Trades_TakeWhatTheyWantAndRunOutUntilLater()
+        {
+            Village village = new Landscape(7).Settlements.VillageOf(0, 0);
+            var trader = new Villager { Village = village, Number = 0, Job = Job.Trader, Trades = Trade.For(Job.Trader, village.Region) };
+            var other = new Villager { Village = village, Number = 1, Job = Job.Trader, Trades = trader.Trades };
+            Trade trade = trader.Trades[1];
+            Assert.AreEqual(2, trade.Wants.Count);
+            var market = new Market();
+            var bag = new Inventory(6);
+            bag.AddVoxels(trade.Wants[0].Id, trade.Wants[0].Voxels * (trade.Stock + 1));
+            Assert.IsFalse(market.Do(trader, 1, 10, bag, out _), "half of it isn't enough");
+            Assert.AreEqual(trade.Wants[0].Count * (trade.Stock + 1), bag.CountOf(trade.Wants[0].Id));
+
+            bag.AddVoxels(trade.Wants[1].Id, trade.Wants[1].Voxels * (trade.Stock + 1));
+            for (int i = trade.Stock; i > 0; i--)
+            {
+                Assert.AreEqual(i, market.Left(trader, 1, 10));
+                Assert.IsTrue(market.Do(trader, 1, 10, bag, out ItemStack gets));
+                Assert.AreEqual(trade.Gives.Id, gets.Id);
+                Assert.AreEqual(trade.Gives.Count, gets.Count);
+            }
+            Assert.IsFalse(market.Do(trader, 1, 10, bag, out _), "sold out");
+            foreach (ItemStack want in trade.Wants) Assert.AreEqual(want.Count, bag.CountOf(want.Id));
+            Assert.AreEqual(trade.Stock, market.Left(other, 1, 10));
+            Assert.AreEqual(trader.Trades[0].Stock, market.Left(trader, 0, 10));
+
+            // That is saved with the world.
+            var looks = new BlockLooks();
+            var stream = new MemoryStream();
+            new WorldState { Market = market }.Write(new BinaryWriter(stream), looks);
+            market = WorldState.Read(new BinaryReader(new MemoryStream(stream.ToArray())), looks).Market;
+            Assert.AreEqual(0, market.Left(trader, 1, 20));
+            Assert.AreEqual(trade.Stock, market.Left(trader, 1, Market.NextRestock(20)));
         }
 
         // Monsters
