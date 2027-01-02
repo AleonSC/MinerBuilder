@@ -26,7 +26,8 @@ namespace MinerBuilder
             Chisel(Blocks.IronChisel, Blocks.IronIngot),
             new Recipe(new ItemStack(Blocks.Iron, 1), "III/III/III", ('I', Blocks.IronIngot)),
             new Recipe(new ItemStack(Blocks.IronIngot, 9), "I", ('I', Blocks.Iron)),
-            new Recipe(new ItemStack(Blocks.Torch, 4), "C/S", ('C', Blocks.CoalOre), ('S', Blocks.Stick)),
+            new Recipe(new ItemStack(Blocks.Coal, 1), "C", ('C', Blocks.CoalOre)),
+            new Recipe(new ItemStack(Blocks.Torch, 4), "C/S", ('C', Blocks.Coal), ('S', Blocks.Stick)),
             new Recipe(new ItemStack(Blocks.Chest, 1), "PPP/P P/PPP", ('P', Blocks.Planks)),
             new Recipe(new ItemStack(Blocks.Furnace, 1), "SSS/S S/SSS", ('S', Blocks.Stone)),
             new Recipe(new ItemStack(Blocks.Pipe, 8), "SS", ('S', Blocks.Stone)),
@@ -39,7 +40,7 @@ namespace MinerBuilder
             new Recipe(new ItemStack(Blocks.Thatch, 4), "LL/LL", ('L', Blocks.Leaves)),
             new Recipe(new ItemStack(Blocks.SlateTiles, 4), "SC/CS", ('S', Blocks.Stone), ('C', Blocks.Cobblestone)),
             new Recipe(new ItemStack(Blocks.Shingles, 6), "P P/ P ", ('P', Blocks.Planks)),
-            new Recipe(new ItemStack(Blocks.DarkPlanks, 8), "PPP/PCP/PPP", ('P', Blocks.Planks), ('C', Blocks.CoalOre)),
+            new Recipe(new ItemStack(Blocks.DarkPlanks, 8), "PPP/PCP/PPP", ('P', Blocks.Planks), ('C', Blocks.Coal)),
         };
 
         readonly ushort[] cells;

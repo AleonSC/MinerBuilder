@@ -24,7 +24,7 @@ namespace MinerBuilder
         static readonly Trade[] trader =
         {
             new Trade(8, Of(Blocks.IronIngot, 2), Of(Blocks.Log, 16)),
-            new Trade(6, Of(Blocks.GlassPane, 16), Of(Blocks.CoalOre, 8), Of(Blocks.Sand, 8)),
+            new Trade(6, Of(Blocks.GlassPane, 16), Of(Blocks.Coal, 8), Of(Blocks.Sand, 8)),
             new Trade(6, Of(Blocks.Torch, 24), Of(Blocks.IronIngot, 4)),
             new Trade(4, Of(Blocks.Chest, 2), Of(Blocks.Brick, 20)),
         };
@@ -37,18 +37,18 @@ namespace MinerBuilder
         };
         static readonly Trade[] smith =
         {
-            new Trade(3, Of(Blocks.IronPickaxe, 1), Of(Blocks.IronIngot, 2), Of(Blocks.CoalOre, 6)),
-            new Trade(3, Of(Blocks.IronAxe, 1), Of(Blocks.IronIngot, 2), Of(Blocks.CoalOre, 6)),
-            new Trade(3, Of(Blocks.IronShovel, 1), Of(Blocks.IronIngot, 1), Of(Blocks.CoalOre, 4)),
+            new Trade(3, Of(Blocks.IronPickaxe, 1), Of(Blocks.IronIngot, 2), Of(Blocks.Coal, 6)),
+            new Trade(3, Of(Blocks.IronAxe, 1), Of(Blocks.IronIngot, 2), Of(Blocks.Coal, 6)),
+            new Trade(3, Of(Blocks.IronShovel, 1), Of(Blocks.IronIngot, 1), Of(Blocks.Coal, 4)),
             new Trade(2, Of(Blocks.IronChisel, 1), Of(Blocks.IronIngot, 2), Of(Blocks.Stone, 8)),
-            new Trade(8, Of(Blocks.IronIngot, 6), Of(Blocks.IronOre, 5), Of(Blocks.CoalOre, 1)),
+            new Trade(8, Of(Blocks.IronIngot, 6), Of(Blocks.IronOre, 5), Of(Blocks.Coal, 1)),
         };
         static readonly Trade[] miner =
         {
-            new Trade(8, Of(Blocks.CoalOre, 6), Of(Blocks.Stone, 24)),
+            new Trade(8, Of(Blocks.Coal, 6), Of(Blocks.Stone, 24)),
             new Trade(6, Of(Blocks.IronOre, 3), Of(Blocks.Torch, 24)),
             new Trade(6, Of(Blocks.Cobblestone, 32), Of(Blocks.Planks, 16)),
-            new Trade(4, Of(Blocks.Brick, 16), Of(Blocks.Sand, 24), Of(Blocks.CoalOre, 2)),
+            new Trade(4, Of(Blocks.Brick, 16), Of(Blocks.Sand, 24), Of(Blocks.Coal, 2)),
         };
         static readonly Trade[] elder =
         {

@@ -1465,7 +1465,7 @@ namespace MinerBuilder.Tests
             var alone = At(100, 12, 5);
             Machine furnace = PlaceMachine(world, alone, Blocks.Furnace);
             furnace.Items.Set(Machine.Input, new ItemStack(Blocks.IronOre, 2));
-            furnace.Items.Set(Machine.Fuel, new ItemStack(Blocks.CoalOre, 1));
+            furnace.Items.Set(Machine.Fuel, new ItemStack(Blocks.Coal, 1));
 
             for (float time = 0f; time < 20f; time += 0.05f)
             {
@@ -2316,6 +2316,22 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
+        public void CoalOre_DropsCoalThatOnlyBurns()
+        {
+            BlockType coal = Blocks.Get(Blocks.Coal), ore = Blocks.Get(Blocks.CoalOre);
+            Assert.AreEqual(Blocks.Coal, ore.Drop);
+            Assert.IsTrue(coal.IsItem, "items can't be placed");
+            Assert.AreEqual(Blocks.Air, coal.Bits);
+            Assert.AreEqual(ore.Burns, coal.Burns, "coal is as good as the ore was");
+
+            var crafting = new Crafting();
+            Lay(crafting, "P/S", Blocks.Coal);
+            Assert.AreEqual(Blocks.Torch, crafting.Current.Makes.Id);
+            Lay(crafting, "P", Blocks.CoalOre);
+            Assert.AreEqual(Blocks.Coal, crafting.Current.Makes.Id, "ore from before there was coal isn't lost");
+        }
+
+        [Test]
         public void Ores_SmeltIntoIngotsThatMakeBlocks()
         {
             BlockType ingot = Blocks.Get(Blocks.IronIngot);
@@ -2740,7 +2756,7 @@ namespace MinerBuilder.Tests
             Assert.AreEqual(3, furnace.Items[Machine.Input].Count);
             Assert.AreEqual(2f, furnace.Progress, 0.1f, "half done when the fire went out");
 
-            furnace.Items.Set(Machine.Fuel, new ItemStack(Blocks.CoalOre, 1));
+            furnace.Items.Set(Machine.Fuel, new ItemStack(Blocks.Coal, 1));
             RunAll(world, 20f);
             Assert.AreEqual(5, furnace.Items[Machine.Output].Count);
             Assert.AreEqual(9, furnace.Items[Machine.Input].Voxels, "part of a block isn't enough");
@@ -2755,7 +2771,7 @@ namespace MinerBuilder.Tests
         {
             var crusher = new Machine(Blocks.Crusher);
             crusher.Items.Set(Machine.Input, new ItemStack(Blocks.IronOre, 3));
-            crusher.Items.Set(Machine.Fuel, new ItemStack(Blocks.CoalOre, 1));
+            crusher.Items.Set(Machine.Fuel, new ItemStack(Blocks.Coal, 1));
             crusher.Items.Set(Machine.Output, new ItemStack(Blocks.CrushedIron, Inventory.MaxStack - 1));
             for (int i = 0; i < 100; i++) crusher.Tick(0.1f);
             Assert.AreEqual(3, crusher.Items[Machine.Input].Count);
@@ -2776,7 +2792,7 @@ namespace MinerBuilder.Tests
             var furnace = new Machine(Blocks.Furnace);
             var bag = new Inventory(4);
             bag.Set(0, new ItemStack(Blocks.IronOre, 2));
-            bag.Set(1, new ItemStack(Blocks.CoalOre, 2));
+            bag.Set(1, new ItemStack(Blocks.Coal, 2));
             bag.Set(2, new ItemStack(Blocks.Stone, 2));
             for (int i = 0; i < 3; i++) bag.MoveTo(i, furnace.Items);
             Assert.AreEqual(2, furnace.Items[Machine.Input].Count);
@@ -2813,9 +2829,9 @@ namespace MinerBuilder.Tests
 
             Inventory start = world.GetContainer(new Vector3Int(0, 12, 0));
             start.Set(0, new ItemStack(Blocks.Leaves, 3));
-            start.Set(1, new ItemStack(Blocks.CoalOre, 2));
+            start.Set(1, new ItemStack(Blocks.Coal, 2));
             start.Set(2, new ItemStack { Id = Blocks.IronOre, Voxels = 30 * CarvedBlock.Volume + 5 });
-            furnace.Items.Set(Machine.Fuel, new ItemStack(Blocks.CoalOre, 10));
+            furnace.Items.Set(Machine.Fuel, new ItemStack(Blocks.Coal, 10));
             RunAll(world, 20f);
             Assert.LessOrEqual(crusher.Items[Machine.Input].Count, Machine.PipeLimit);
             Assert.Greater(start[2].Count, 5, "pipes leave the rest in the chest");

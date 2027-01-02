@@ -24,7 +24,7 @@ Open the folder in Unity Hub and press Play. The game starts in the main menu, w
 2. Press E. Turn logs into planks, and 4 planks into a crafting table.
 3. Place the table and right-click it. Make sticks, then a wooden pickaxe.
 4. Mine 3 stone for a stone pickaxe and 8 for a furnace. Smelt iron ore into ingots for iron tools.
-5. Make torches from coal ore and sticks before you go into a cave.
+5. Mine coal ore for coal, and make torches from coal and sticks before you go into a cave.
 6. Look for the village. There is almost always one 60 to 135 blocks from where you start.
 
 ## Regions
@@ -84,7 +84,7 @@ Older worlds start without any, and it comes up as you play.
 | Ravines | Long, narrow cracks, about 30 to 60 blocks deep. Some are open to the sky, usually with one within 250 blocks of the start. Others are hidden far below, some with lava along the bottom |
 | Mineshafts | Look for a pitched plank roof on four posts. Braced timber holds up the passages, except where it fell down. Stairs lead down to a maze of passages and halls on several floors, up to 200 blocks across. There is almost always an entrance within 220 blocks of the start |
 | Deep mines | Far below the others, without stairs. Dig down, or follow a cave that runs into one. There is always one within 200 blocks of the start, at least 40 blocks down |
-| Chests | In some of the mines' dead ends, with coal ore, iron ingots, planks and now and then an iron tool. Deep mines have more |
+| Chests | In some of the mines' dead ends, with coal, iron ingots, planks and now and then an iron tool. Deep mines have more |
 | Lava | In lakes, more than 25 blocks below the lowest ground, and in every cave near bedrock |
 
 - Mines can run right through a ravine, on plank bridges from wall to wall.
@@ -191,7 +191,8 @@ Click a recipe on the right to lay it out, then click the result. Shift + click 
 | 8 pipes | 2 stone | No |
 | 4 sorting pipes | 4 pipes and 1 iron ingot | Yes |
 | Crusher | 4 iron ingots and 1 stone | Yes |
-| 4 torches | 1 coal ore and 1 stick | No |
+| 1 coal | 1 coal ore | No |
+| 4 torches | 1 coal and 1 stick | No |
 | 16 glass panes | 6 glass | Yes |
 | Lantern | 2 glass and 1 torch | Yes |
 | 4 cobblestone | 4 stone | No |
@@ -199,9 +200,9 @@ Click a recipe on the right to lay it out, then click the result. Shift + click 
 | 4 thatch | 4 leaves | No |
 | 4 slate tiles | 2 stone and 2 cobblestone | No |
 | 6 shingles | 3 planks | Yes |
-| 8 dark planks | 8 planks and 1 coal ore | Yes |
+| 8 dark planks | 8 planks and 1 coal | Yes |
 
-Ingots can't be placed. Glass is smelted from sand. Panes are thin and join up with walls, glass and other panes beside them.
+Ingots and coal can't be placed. Glass is smelted from sand. Panes are thin and join up with walls, glass and other panes beside them.
 
 ## Tools
 
@@ -218,7 +219,7 @@ Ingots can't be placed. Glass is smelted from sand. Panes are thin and join up w
 | Stone | 5x | 128 |
 | Iron | 8x | 256 |
 
-Stone, canyon rock and coal ore drop nothing without a pickaxe. Iron ore needs a stone pickaxe or better. The bar under a tool shows how much is left of it.
+Stone, canyon rock and coal ore drop nothing without a pickaxe. Coal ore drops coal. Iron ore needs a stone pickaxe or better. The bar under a tool shows how much is left of it.
 
 ## Chiselled blocks
 
@@ -281,7 +282,7 @@ Right-click the box in the middle of one to choose up to 9 kinds of items. Only 
 | Furnace | Iron ore or crushed iron into iron ingots, dirt into brick, sand into glass |
 | Crusher | Iron ore into 2 crushed iron, stone into sand |
 
-Both burn coal ore, logs, planks and sticks. Coal ore lasts the longest, four times as long as a log. Right-click a machine to open it.
+Both burn coal, logs, planks and sticks. Coal lasts the longest, four times as long as a log. Right-click a machine to open it.
 
 - Pipes bring a machine only what it can use and take only what it has made. Fuel goes to the fuel slot by itself.
 - Use separate pipe lines for what goes in and what comes out.

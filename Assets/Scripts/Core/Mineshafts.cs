@@ -604,7 +604,7 @@ namespace MinerBuilder
                 chest.Set(slot, new ItemStack(id, fewest + (int)(Luck(roll * 3 + 2) * (most - fewest + 1))));
             }
             // Digging that far is worth it.
-            Add(0, 1f, Blocks.CoalOre, deep ? 8 : 3, deep ? 24 : 12);
+            Add(0, 1f, Blocks.Coal, deep ? 8 : 3, deep ? 24 : 12);
             Add(1, deep ? 1f : 0.8f, Blocks.IronIngot, deep ? 6 : 1, deep ? 16 : 5);
             Add(2, 0.5f, Blocks.Planks, 4, 16);
             Add(3, deep ? 0.5f : 0.25f, Blocks.IronPickaxe, 1, 1);
