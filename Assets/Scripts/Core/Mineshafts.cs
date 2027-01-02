@@ -6,7 +6,7 @@ namespace MinerBuilder
     /// <summary>
     /// Old mines: a room, and passages branching off from there, held up by wooden frames. Some of the dead ends
     /// have a chest. One kind has stairs up to the surface. The other is far below and has no stairs, so the way
-    /// in is to dig, or to find a cave that runs into it.
+    /// in is to dig, or to find a cave or a ravine that runs into it.
     /// </summary>
     public sealed class Mineshafts
     {
@@ -35,7 +35,8 @@ namespace MinerBuilder
         {
             /// <summary>Y of the highest solid block.</summary>
             public int Y;
-            public bool NearWater;
+            /// <summary>True near water and open ravines, where stairs can't come out.</summary>
+            public bool IsUnsafe;
         }
 
         /// <summary>A straight passage. Stairs go one block up or down with each step.</summary>
@@ -173,7 +174,7 @@ namespace MinerBuilder
 
             int entrance = -1;
             Passage stairs = default;
-            // Water and cliffs can be in the way, so it tries other spots until stairs fit somewhere.
+            // Water, ravines and cliffs can be in the way, so it tries other spots until stairs fit somewhere.
             for (int attempt = 0; attempt < Attempts && entrance < 0; attempt++)
             {
                 PickMiddle();
@@ -230,8 +231,8 @@ namespace MinerBuilder
             {
                 Vector3Int at = stairs.At(step);
                 Ground ground = groundAt(at.x, at.z);
-                // Deep below a lake is fine.
-                if (ground.NearWater && at.y + StairsHeight + Cover > ground.Y) return false;
+                // Deep below a lake is fine, and so is crossing a ravine on the way up.
+                if (ground.IsUnsafe && at.y + StairsHeight + Cover > ground.Y) return false;
                 if (at.y <= ground.Y) continue;
                 stairs.Length = step;
                 return step > 8 && at.y <= ground.Y + 2;
@@ -455,7 +456,7 @@ namespace MinerBuilder
         void Furnish(Chunk chunk, Vector3Int corner, in Passage passage, bool deep)
         {
             var right = new Vector3Int(passage.Forward.z, 0, -passage.Forward.x);
-            // Planks where it crosses a cave.
+            // Planks where it crosses a cave or a ravine.
             for (int step = 0; step < passage.Length; step++)
             for (int side = -passage.Side; side <= passage.Side; side++)
             {

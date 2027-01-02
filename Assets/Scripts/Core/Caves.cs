@@ -5,8 +5,8 @@ using UnityEngine;
 namespace MinerBuilder
 {
     /// <summary>
-    /// Decides where the ground is hollow: winding tunnels, wide caverns, and rooms with a lake of lava. Near the
-    /// bottom of the world everything open is full of lava.
+    /// Decides where the ground is hollow: winding tunnels, wide caverns, ravines, and rooms with a lake of lava. Near
+    /// the bottom of the world everything open is full of lava.
     /// </summary>
     public sealed class Caves
     {
@@ -18,7 +18,7 @@ namespace MinerBuilder
         /// <summary>No lava lake is higher than this, so mineshafts never run into one.</summary>
         public const int HighestLake = 90;
         // Tunnels stop above this, so there is always a floor over the bedrock.
-        const int Lowest = 5;
+        internal const int Lowest = 5;
         // The noise is worked out at every fourth block and blended in between.
         const int Step = 4;
         const int Across = Chunk.Size / Step + 1;
@@ -53,12 +53,15 @@ namespace MinerBuilder
         }
 
         readonly SeedNoise noise;
+        // Null in worlds from before there were any.
+        readonly Ravines ravines;
         readonly Sample[] samples = new Sample[Across * Across * Levels];
         readonly Place[] places = new Place[Chunk.Size * Chunk.Size * Chunk.Height];
         readonly List<Lake> lakes = new List<Lake>();
 
-        public Caves(int seed)
+        public Caves(int seed, Ravines ravines = null)
         {
+            this.ravines = ravines;
             noise = new SeedNoise(seed);
         }
 
@@ -76,6 +79,7 @@ namespace MinerBuilder
             for (int z = 0; z < Across - 1; z++)
             for (int x = 0; x < Across - 1; x++)
                 FillCell(x, y, z);
+            if (ravines != null) FillRavines(originX, originZ);
 
             FindLakes(originX, originZ, Chunk.Size);
             foreach (Lake lake in lakes)
@@ -98,8 +102,9 @@ namespace MinerBuilder
             float tx = (x - x0) / (float)Step, ty = (y - y0) / (float)Step, tz = (z - z0) / (float)Step;
             Sample Row(int dy, int dz) =>
                 Sample.Lerp(SampleAt(x0, y0 + dy, z0 + dz), SampleAt(x0 + Step, y0 + dy, z0 + dz), tx);
-            return y >= Lowest && IsHollow(Sample.Lerp(
-                Sample.Lerp(Row(0, 0), Row(0, Step), tz), Sample.Lerp(Row(Step, 0), Row(Step, Step), tz), ty));
+            return y >= Lowest && (IsHollow(Sample.Lerp(
+                Sample.Lerp(Row(0, 0), Row(0, Step), tz), Sample.Lerp(Row(Step, 0), Row(Step, Step), tz), ty))
+                || ravines != null && ravines.IsHollow(x, y, z));
         }
 
         static int Index(int x, int y, int z) => (y * Chunk.Size + z) * Chunk.Size + x;
@@ -153,6 +158,16 @@ namespace MinerBuilder
                     places[Index(cellX * Step + x, y, cellZ * Step + z)] = y <= LavaLevel ? Place.Lava : Place.Open;
                 }
             }
+        }
+
+        /// <summary>Lakes come after this, so the rock around them also holds their lava back from a ravine.</summary>
+        void FillRavines(int originX, int originZ)
+        {
+            for (int z = 0; z < Chunk.Size; z++)
+            for (int x = 0; x < Chunk.Size; x++)
+                foreach (Ravines.Slice slice in ravines.At(originX + x, originZ + z))
+                    for (int y = slice.Floor; y <= Mathf.Min(slice.Highest, Chunk.Height - 1); y++)
+                        if (ravines.IsHollow(slice, y)) places[Index(x, y, z)] = y <= LavaLevel ? Place.Lava : Place.Open;
         }
 
         // Lakes

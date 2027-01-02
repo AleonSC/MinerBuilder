@@ -58,16 +58,18 @@ Older worlds start without any, and it comes up as you play.
 | What | Where |
 |---|---|
 | Caves | Everywhere below the ground. Some open at the surface or in the side of a cliff |
+| Ravines | Long, narrow cracks, about 30 to 60 blocks deep. Some are open to the sky, usually with one within 250 blocks of the start. Others are hidden far below, some with lava along the bottom |
 | Mineshafts | Look for a pitched plank roof on four posts. Braced timber holds up the passages, except where it fell down. Stairs lead down to a maze of passages and halls on several floors, up to 200 blocks across. There is almost always an entrance within 220 blocks of the start |
 | Deep mines | Far below the others, without stairs. Dig down, or follow a cave that runs into one. There is always one within 200 blocks of the start, at least 40 blocks down |
 | Chests | In some of the mines' dead ends, with coal ore, iron, planks and now and then an iron tool. Deep mines have more |
 | Lava | In lakes, more than 25 blocks below the lowest ground, and in every cave near bedrock |
 
+- Mines can run right through a ravine, on plank bridges from wall to wall.
 - It is pitch dark down there, and monsters live in the dark. Bring torches.
 - Lava burns anything you drop in it. It hurts you and slows you down. Hold Space to get out.
 - Dig next to lava and it runs in and down. Where it meets water they turn to stone.
 
-Only new worlds have these. Older ones keep the ground they started with: those from before deep mines have smaller mines, and those from before chiselled supports have mines held up by whole logs and planks.
+Only new worlds have these. Older ones keep the ground they started with: those from before deep mines have smaller mines, those from before ravines have none, and those from before chiselled supports have mines held up by whole logs and planks.
 
 ## Light
 
@@ -305,13 +307,13 @@ Worlds are 384 blocks tall: at least 120 blocks of ground down to bedrock, and a
 - `Assets/Resources/Animals` and `Monsters`: one 64x64 PNG for each look of an animal or a monster.
 - `Assets/Resources/Sounds`: every sound as a WAV file.
 
-**Change the land:** each region in `Landscape.cs` has its low ground in `BaseHeight`, its water in `AddWater`, its cliffs in `AddCliffs`, `Inside` and `IsRock`, its surface in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `LandGenerator.Latest` instead. Worlds from before regions keep the one in `TerrainGenerator.cs` that way, and those from before caves or deep mines get `Landscape` without them.
+**Change the land:** each region in `Landscape.cs` has its low ground in `BaseHeight`, its water in `AddWater`, its cliffs in `AddCliffs`, `Inside` and `IsRock`, its surface in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `LandGenerator.Latest` instead. Worlds from before regions keep the one in `TerrainGenerator.cs` that way, and those from before caves, deep mines or ravines get `Landscape` without them.
 
 Land is generated on other threads by `LandWorkers.cs`, each with its own generator. So a generator may only use its own fields and the chunk it is given, and nothing from Unity that needs the main thread.
 
 Land far behind the player is taken out of memory by `VoxelWorld.Forget` and made again, or read from the save, when it is needed. So whatever changes a chunk has to mark it with `MarkUnsaved`, or the change is lost. Chunks with pipes or running machines stay, because those go on while the player is away. Never look at far places every frame, or they are made again each time.
 
-**Change what is underground:** how wide tunnels are and how common lava lakes are is at the top of `Caves.cs` and in its `FindLakes`. `Mineshafts.cs` has the size of the mines at its top, their passages in `Sprawl` and `TryAdd` and what is in the chests in `AddChest`. `MineSupports.cs` has the shapes of the wood that holds them up, in voxels. `Landscape.CaveRoof` decides where caves may reach the surface. All of this changes existing worlds too, wherever nobody has built or mined.
+**Change what is underground:** how wide tunnels are and how common lava lakes are is at the top of `Caves.cs` and in its `FindLakes`. How common, long and wide ravines are is at the top of `Ravines.cs`, how deep in its `LayOut`, and `Landscape.SplitAt` decides where they may be open. `Mineshafts.cs` has the size of the mines at its top, their passages in `Sprawl` and `TryAdd` and what is in the chests in `AddChest`. `MineSupports.cs` has the shapes of the wood that holds them up, in voxels. `Landscape.CaveRoof` decides where caves may reach the surface. All of this changes existing worlds too, wherever nobody has built or mined.
 
 **Change a sound:** replace its file. Files that only differ in the number at the end are variations, and the game picks one at random. Add another number for more variety.
 
