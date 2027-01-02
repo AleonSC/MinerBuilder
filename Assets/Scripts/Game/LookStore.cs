@@ -70,8 +70,8 @@ namespace MinerBuilder
             string name = Path.GetFileNameWithoutExtension(file);
             var image = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             bool wide = image.LoadImage(File.ReadAllBytes(file)) && image.height == Size && image.width == Size * LookDraft.Faces;
-            // Only plants may have see-through pixels.
-            bool holes = Blocks.Get(block).IsPlant;
+            // Only plants and glass may have see-through pixels.
+            bool holes = Blocks.Get(block).HasHoles;
             bool square = image.height == Size && image.width == Size;
 
             if (!wide && !square)

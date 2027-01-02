@@ -46,6 +46,9 @@ namespace MinerBuilder
         /// <summary>How many blocks have water in them.</summary>
         public int WaterCount { get; private set; }
 
+        /// <summary>How many blocks are glass, whole or in panes.</summary>
+        public int GlassCount { get; private set; }
+
         /// <summary>The age of the world up to which plants have grown here. See <see cref="Growth"/>.</summary>
         public double GrownUntil { get; internal set; }
 
@@ -87,6 +90,8 @@ namespace MinerBuilder
                 }
                 if (Blocks.Get(blocks[index]).Opaque) opaque[y]--;
                 if (Blocks.Get(value).Opaque) opaque[y]++;
+                if (Blocks.Get(blocks[index]).IsGlass) GlassCount--;
+                if (Blocks.Get(value).IsGlass) GlassCount++;
                 if (blocks[index] == Blocks.Water)
                 {
                     WaterCount--;

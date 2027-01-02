@@ -338,6 +338,42 @@ namespace MinerBuilder
             return 8f;
         }
 
+        // Aiming
+
+        /// <summary>The first one along a line, or null if there is none within reach.</summary>
+        public T Find(Vector3 origin, Vector3 direction, float reach)
+        {
+            T nearest = null;
+            foreach (T animal in all)
+            {
+                if (!CanBeAimedAt(animal) || !Crosses(animal.Box, origin, direction.normalized, reach, out float distance)) continue;
+                nearest = animal;
+                reach = distance;
+            }
+            return nearest;
+        }
+
+        protected virtual bool CanBeAimedAt(T animal) => true;
+
+        static bool Crosses(Bounds box, Vector3 origin, Vector3 direction, float reach, out float distance)
+        {
+            distance = 0f;
+            float end = reach;
+            Vector3 min = box.min, max = box.max;
+            for (int i = 0; i < 3; i++)
+            {
+                if (Mathf.Abs(direction[i]) < 1e-6f)
+                {
+                    if (origin[i] < min[i] || origin[i] > max[i]) return false;
+                    continue;
+                }
+                float a = (min[i] - origin[i]) / direction[i], b = (max[i] - origin[i]) / direction[i];
+                distance = Mathf.Max(distance, Mathf.Min(a, b));
+                end = Mathf.Min(end, Mathf.Max(a, b));
+            }
+            return distance <= end;
+        }
+
         // Numbers
 
         protected float Between(float from, float to) => from + (float)random.NextDouble() * (to - from);

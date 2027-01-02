@@ -13,8 +13,8 @@ namespace MinerBuilder
         // Version 1 counted items in whole blocks instead of voxels. Version 3 added what lies on the ground.
         // Version 4 moved everything up when worlds got taller. Version 5 added the biomes
         // and version 6 which kind of land it is. Version 7 added the player's health
-        // and version 8 the age of the world.
-        const byte Version = 8;
+        // and version 8 the age of the world. Version 9 added what villagers have run out of.
+        const byte Version = 9;
 
         public int Seed;
         /// <summary>What makes the untouched parts. See <see cref="LandGenerator.Create"/>.</summary>
@@ -32,6 +32,8 @@ namespace MinerBuilder
         /// <summary>The player's slots, then anything else to hand back to them.</summary>
         public ItemStack[] Items = new ItemStack[0];
         public List<(ItemStack Stack, Vector3 Position)> Drops = new List<(ItemStack, Vector3)>();
+        /// <summary>What villagers have run out of.</summary>
+        public Market Market = new Market();
         /// <summary>The look given to newly placed blocks, by block id.</summary>
         public byte[] PlacingLooks = new byte[Blocks.Count];
 
@@ -67,6 +69,7 @@ namespace MinerBuilder
             writer.Write(Land);
             writer.Write((byte)Health);
             writer.Write(Age);
+            Market.Write(writer);
         }
 
         public static WorldState Read(BinaryReader reader, BlockLooks looks)
@@ -136,6 +139,7 @@ namespace MinerBuilder
             state.Land = version < 6 ? LandGenerator.Biomes : reader.ReadByte();
             if (version >= 7) state.Health = reader.ReadByte();
             if (version >= 8) state.Age = reader.ReadDouble();
+            if (version >= 9) state.Market = Market.Read(reader);
             return state;
         }
 

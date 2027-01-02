@@ -18,8 +18,10 @@ namespace MinerBuilder
         public const byte TallGrass = 5;
         /// <summary>The same again with ravines.</summary>
         public const byte SplitGround = 6;
+        /// <summary>The same again with a village in each region that has room for one.</summary>
+        public const byte Villages = 7;
         /// <summary>What new worlds get. Worlds remember theirs, because only changed chunks are saved.</summary>
-        public const byte Latest = SplitGround;
+        public const byte Latest = Villages;
 
         const int IronLevel = TerrainGenerator.AddedDepth + 20;
 

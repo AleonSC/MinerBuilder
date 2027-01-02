@@ -18,6 +18,7 @@ namespace MinerBuilder
         [SerializeField] PlayerController player;
         [SerializeField] Transform head;
         [SerializeField] MonsterView monsterView;
+        [SerializeField] VillagerView villagerView;
         [SerializeField] Material outlineMaterial;
         [SerializeField] float reach = 5f;
 
@@ -29,6 +30,7 @@ namespace MinerBuilder
         VoxelHit hit;
         bool aiming;
         Monster foe;
+        Villager villager;
         bool rightButtonSpent;
         Vector3Int target;
         float nextUseTime;
@@ -50,6 +52,8 @@ namespace MinerBuilder
         public event System.Action PlacingLookChanged;
         /// <summary>Raised with its position when the player opens a chest, machine, sorting pipe or crafting table.</summary>
         public event System.Action<Vector3Int> BlockOpened;
+        /// <summary>Raised when the player wants to trade with a villager.</summary>
+        public event System.Action<Villager> VillagerOpened;
 
         /// <summary>Raised after a block is mined, with what was hit.</summary>
         public event System.Action<VoxelHit> BlockBroken;
@@ -117,9 +121,11 @@ namespace MinerBuilder
             hit = default;
             // Bits go to where plants are, and a chisel can't cut them.
             aiming = active && VoxelPhysics.Raycast(worldView.World, head.position, head.forward, reach, out hit, hitPlants: !(Chiselling || PlacingBits));
-            // A monster is in the way of the block behind it.
-            foe = active && dragButton == null ? monsterView.Monsters.Find(head.position, head.forward, aiming ? Mathf.Min(hit.Distance, HitReach) : HitReach) : null;
-            aiming &= foe == null;
+            // A monster or a villager is in the way of the block behind it.
+            float clear = aiming ? Mathf.Min(hit.Distance, HitReach) : HitReach;
+            foe = active && dragButton == null ? monsterView.Monsters.Find(head.position, head.forward, clear) : null;
+            villager = active && dragButton == null && foe == null ? villagerView.Villagers.Find(head.position, head.forward, clear) : null;
+            aiming &= foe == null && villager == null;
 
             if (active)
             {
@@ -139,6 +145,12 @@ namespace MinerBuilder
             Mine(aiming && !drawing && !Chiselling && !(PlacingBits && Replacing) && mouse.leftButton.isPressed);
             if (foe != null && Used(mouse.leftButton, HitInterval)) Hit();
             if (!mouse.rightButton.isPressed) rightButtonSpent = false;
+            if (villager != null && mouse.rightButton.wasPressedThisFrame)
+            {
+                rightButtonSpent = true;
+                VillagerOpened?.Invoke(villager);
+                return;
+            }
             if (drawing) Draw(mouse);
             else if (aiming) UseButtons(mouse, keyboard);
         }
@@ -276,7 +288,7 @@ namespace MinerBuilder
         }
 
         /// <summary>Puts a pile into the inventory. What doesn't fit lands at the player's feet.</summary>
-        void Give(ItemStack stack)
+        public void Give(ItemStack stack)
         {
             if (stack.IsEmpty) return;
             stack.Voxels = Inventory.AddVoxels(stack.Id, stack.Voxels);
@@ -309,6 +321,11 @@ namespace MinerBuilder
 
         void ShowHint()
         {
+            if (villager != null)
+            {
+                Hint = $"Right click to trade with the {villager.Job.ToString().ToLowerInvariant()}";
+                return;
+            }
             Hint = Chiselling || PlacingBits ? DescribeMode() : "";
             if (Hint != "" || !aiming) return;
             int end = AimedPipeEnd();

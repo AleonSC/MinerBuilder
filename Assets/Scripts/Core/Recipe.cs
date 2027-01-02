@@ -30,6 +30,14 @@ namespace MinerBuilder
             new Recipe(new ItemStack(Blocks.Pipe, 8), "SS", ('S', Blocks.Stone)),
             new Recipe(new ItemStack(Blocks.SortingPipe, 4), " P /PIP/ P ", ('P', Blocks.Pipe), ('I', Blocks.Iron)),
             new Recipe(new ItemStack(Blocks.Crusher, 1), " I /ISI/ I ", ('I', Blocks.Iron), ('S', Blocks.Stone)),
+            new Recipe(new ItemStack(Blocks.GlassPane, 16), "GGG/GGG", ('G', Blocks.Glass)),
+            new Recipe(new ItemStack(Blocks.Lantern, 1), "GTG", ('G', Blocks.Glass), ('T', Blocks.Torch)),
+            new Recipe(new ItemStack(Blocks.Cobblestone, 4), "SS/SS", ('S', Blocks.Stone)),
+            new Recipe(new ItemStack(Blocks.Plaster, 4), "SD/DS", ('S', Blocks.Sand), ('D', Blocks.Dirt)),
+            new Recipe(new ItemStack(Blocks.Thatch, 4), "LL/LL", ('L', Blocks.Leaves)),
+            new Recipe(new ItemStack(Blocks.SlateTiles, 4), "SC/CS", ('S', Blocks.Stone), ('C', Blocks.Cobblestone)),
+            new Recipe(new ItemStack(Blocks.Shingles, 6), "P P/ P ", ('P', Blocks.Planks)),
+            new Recipe(new ItemStack(Blocks.DarkPlanks, 8), "PPP/PCP/PPP", ('P', Blocks.Planks), ('C', Blocks.CoalOre)),
         };
 
         readonly ushort[] cells;

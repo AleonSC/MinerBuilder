@@ -54,6 +54,45 @@ namespace MinerBuilder
 
         CarvedBlock() { }
 
+        /// <summary>Makes one out of the kind of each voxel, by x first, then z, then y. Gets its surface ready too.</summary>
+        internal static CarvedBlock From(byte[] kinds)
+        {
+            var carved = new CarvedBlock();
+            carved.materials.Add(default);
+            var places = new int[byte.MaxValue + 1];
+            for (int cell = 0; cell < Volume; cell++)
+            {
+                int kind = kinds[cell];
+                if (kind != Blocks.Air && places[kind] == 0) places[kind] = carved.FindOrAdd((ushort)kind, BlockLooks.Follow, reuseEmpty: false);
+                carved.cells[cell] = (byte)places[kind];
+                carved.AddCount(places[kind], 1);
+            }
+            carved.RefreshQuads();
+            return carved;
+        }
+
+        /// <summary>Another block with the same voxels.</summary>
+        public CarvedBlock Copy()
+        {
+            var copy = new CarvedBlock { coveredSides = coveredSides, quadsStale = quadsStale };
+            Array.Copy(cells, copy.cells, Volume);
+            copy.materials.AddRange(materials);
+            copy.quads.AddRange(quads);
+            return copy;
+        }
+
+        /// <summary>The light level of the brightest voxels in it, or 0 if none shine.</summary>
+        public int Glow
+        {
+            get
+            {
+                int glow = 0;
+                foreach (Material material in materials)
+                    if (material.Count > 0) glow = Mathf.Max(glow, Blocks.Get(material.Id).Glow);
+                return glow;
+            }
+        }
+
         public bool IsSolid(int x, int y, int z) => cells[Index(x, y, z)] != 0;
         public ushort GetBlock(int x, int y, int z) => materials[cells[Index(x, y, z)]].Id;
         public byte GetLook(int x, int y, int z) => materials[cells[Index(x, y, z)]].Look;

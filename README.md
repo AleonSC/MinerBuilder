@@ -9,7 +9,7 @@ Open the folder in Unity Hub and press Play. The game starts in the main menu, w
 | WASD, Shift, Space | Move, sprint, jump |
 | Space, Left Ctrl in water | Swim up, dive |
 | Hold left mouse | Mine, or hit a monster |
-| Right mouse | Place, open a crafting table, chest, machine or sorting pipe, or switch a pipe's end |
+| Right mouse | Place, open a crafting table, chest, machine or sorting pipe, or switch a pipe's end. Trade with a villager |
 | 1-9 or scroll | Pick a hotbar slot |
 | E or I | Inventory and crafting |
 | Q | Throw one of what you hold |
@@ -25,6 +25,7 @@ Open the folder in Unity Hub and press Play. The game starts in the main menu, w
 3. Place the table and right-click it. Make sticks, then a wooden pickaxe.
 4. Mine 3 stone for a stone pickaxe and 8 for a furnace. Smelt iron ore for iron tools.
 5. Make torches from coal ore and sticks before you go into a cave.
+6. Look for the village. There is almost always one 60 to 135 blocks from where you start.
 
 ## Regions
 
@@ -42,9 +43,30 @@ Leaves and petals drift down from trees, most of them from pink, orange and red 
 
 Worlds from before regions or water keep their old terrain. Make a new world to see them.
 
+## Villages
+
+Almost every region has one village, in its own style.
+
+| Region | Village |
+|---|---|
+| Meadow | Thatched cottages around a well, with fields |
+| Blossom valley | Houses on stilts along the river, with a red bridge. Only where the river leaves room |
+| Autumn forest | Steep wooden lodges around a campfire, a saw mill, a lookout |
+| Peaks | Stone halls with snow on the roofs |
+| Canyon | Flat clay houses with cloth in the doors, market stalls |
+
+Who lives there is the same for a whole village: people, gnomes, or the animals of the region. Each village has 8: a trader, a farmer, a smith, a miner, an elder and three others. They walk between their work, the square and the houses.
+
+- **Trade:** right-click someone. What they want is on the left, what you get on the right. Each job offers other things, and some are only found in one region. Nobody wants money.
+- Whatever runs out is back after at most 15 minutes of playing.
+- Cloth comes only from trades and from village buildings.
+- Villagers can't be hurt. Houses are made of normal blocks, so you can take them apart, and their chests are yours to open.
+
+Only new worlds have villages.
+
 ## Tall grass
 
-Tall grass stands in patches on every kind of grass block, golden on golden grass. A new world starts with some in each of its five stages.
+Tall grass stands in patches on every kind of grass block, golden on golden grass and tilled soil. A new world starts with some in each of its five stages.
 
 - **It grows:** each plant gets taller every 3 to 7 minutes. The patches get wider over the first 90 minutes of play, and some ground always stays open.
 - It also grows where you aren't, but only while you play.
@@ -79,11 +101,11 @@ Every open block has a light level from 0 to 15, which goes down by 1 with each 
 | Light | Level |
 |---|---|
 | Daylight | 15 under the open sky. It spreads into caves from there |
-| Lava | 15 |
+| Lava, lantern | 15 |
 | Torch | 14 |
 
 - Torches stand on the ground or hang on a wall. They fall down when that goes away, and you can walk through them.
-- Blocks stop light. Leaves and water only dim it.
+- Blocks stop light. Leaves and water only dim it, and glass lets all of it through.
 - It is always day for now.
 
 ## Monsters
@@ -168,6 +190,16 @@ Click a recipe on the right to lay it out, then click the result. Shift + click 
 | 4 sorting pipes | 4 pipes and 1 iron | Yes |
 | Crusher | 4 iron and 1 stone | Yes |
 | 4 torches | 1 coal ore and 1 stick | No |
+| 16 glass panes | 6 glass | Yes |
+| Lantern | 2 glass and 1 torch | Yes |
+| 4 cobblestone | 4 stone | No |
+| 4 plaster | 2 sand and 2 dirt | No |
+| 4 thatch | 4 leaves | No |
+| 4 slate tiles | 2 stone and 2 cobblestone | No |
+| 6 shingles | 3 planks | Yes |
+| 8 dark planks | 8 planks and 1 coal ore | Yes |
+
+Glass is smelted from sand. Panes are thin and join up with walls, glass and other panes beside them.
 
 ## Tools
 
@@ -209,7 +241,7 @@ Press R while holding a chisel or bits to choose a mode. The outline shows what 
 
 - Mining a chiselled block drops its bits.
 - Drags can go up into the open air.
-- Chests, machines, pipes, crafting tables and bedrock can't be chiselled.
+- Chests, machines, pipes, crafting tables, glass and bedrock can't be chiselled.
 - You walk up anything half a block high or lower without jumping.
 
 ## Chests
@@ -244,7 +276,7 @@ Right-click the box in the middle of one to choose up to 9 kinds of items. Only 
 
 | Machine | Turns |
 |---|---|
-| Furnace | Iron ore or crushed iron into iron, dirt into brick |
+| Furnace | Iron ore or crushed iron into iron, dirt into brick, sand into glass |
 | Crusher | Iron ore into 2 crushed iron, stone into sand |
 
 Both burn coal ore, logs, planks and sticks. Coal ore lasts the longest, four times as long as a log. Right-click a machine to open it.
@@ -305,7 +337,7 @@ Worlds are 384 blocks tall: at least 120 blocks of ground down to bedrock, and a
 - `Assets/Shaders`: `Block.shader` draws everything in the world with its light levels.
 - `Assets/Resources/Blocks`: one folder per built-in style, each with one 16x16 PNG per block texture.
 - `Assets/Resources/Items`: one 16x16 PNG per item that isn't a block, and `hand.png` for the player's arm.
-- `Assets/Resources/Animals` and `Monsters`: one 64x64 PNG for each look of an animal or a monster.
+- `Assets/Resources/Animals`, `Monsters` and `Villagers`: one 64x64 PNG for each look of an animal, a monster or a villager.
 - `Assets/Resources/Sounds`: every sound as a WAV file.
 
 **Change the land:** each region in `Landscape.cs` has its low ground in `BaseHeight`, its water in `AddWater`, its cliffs in `AddCliffs`, `Inside` and `IsRock`, its surface in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `LandGenerator.Latest` instead. Worlds from before regions keep the one in `TerrainGenerator.cs` that way, and those from before caves, deep mines or ravines get `Landscape` without them.
@@ -315,6 +347,12 @@ Land is generated on other threads by `LandWorkers.cs`, each with its own genera
 Land far behind the player is taken out of memory by `VoxelWorld.Forget` and made again, or read from the save, when it is needed. So whatever changes a chunk has to mark it with `MarkUnsaved`, or the change is lost. Chunks with pipes or running machines stay, because those go on while the player is away. Never look at far places every frame, or they are made again each time.
 
 **Change what is underground:** how wide tunnels are and how common lava lakes are is at the top of `Caves.cs` and in its `FindLakes`. How common, long and wide ravines are is at the top of `Ravines.cs`, how deep in its `LayOut`, and `Landscape.SplitAt` decides where they may be open. `Mineshafts.cs` has the size of the mines at its top, their passages in `Sprawl` and `TryAdd` and what is in the chests in `AddChest`. `Landscape.CaveRoof` decides where caves may reach the surface. All of this changes existing worlds too, wherever nobody has built or mined.
+
+**Change the villages:** each style has its own file, such as `MeadowVillage.cs`. `Plan` says where houses and paths go, and `Build` puts them up with the tools in `VillageKit.cs`, which can also carve single bits. What they share is in `Village.cs`, and `Villages.cs` picks the places. A building needs an `AddSpot` in it or in front of it for villagers to go there. This changes existing worlds too, wherever nobody has built or mined.
+
+**Change a trade:** the lists are in `Trade.cs`, one for each job and one for each region. At most 6 fit on the screen. How long it takes to get more is at the top of `Market.cs`.
+
+**Change a villager:** looks are in `VillagerKind.cs`, which works like `AnimalKind.cs`. Who lives in a village and how they spend their day is in `Villagers.cs`.
 
 **Change a sound:** replace its file. Files that only differ in the number at the end are variations, and the game picks one at random. Add another number for more variety.
 
