@@ -16,8 +16,10 @@ namespace MinerBuilder
         public const byte SprawlingMines = 4;
         /// <summary>The same again with tall grass standing on it from the start.</summary>
         public const byte TallGrass = 5;
+        /// <summary>The same again with ravines.</summary>
+        public const byte SplitGround = 6;
         /// <summary>The same again with a village in each region that has room for one.</summary>
-        public const byte Villages = 6;
+        public const byte Villages = 7;
         /// <summary>What new worlds get. Worlds remember theirs, because only changed chunks are saved.</summary>
         public const byte Latest = Villages;
 

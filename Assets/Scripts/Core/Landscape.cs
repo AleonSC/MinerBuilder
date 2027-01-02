@@ -9,7 +9,7 @@ namespace MinerBuilder
     /// <summary>
     /// Large regions, each with landforms of its own: meadows with cliffs and stone arches, blossom valleys full of
     /// rock pillars, autumn forests split by gorges, sharp peaks and red canyons. Every world starts in a meadow
-    /// with the other four around it. There can be caves and old mines below.
+    /// with the other four around it. There can be caves, ravines and old mines below.
     /// </summary>
     public sealed class Landscape : LandGenerator
     {
@@ -87,6 +87,8 @@ namespace MinerBuilder
         // Both null if the ground is solid.
         readonly Caves caves;
         readonly Mineshafts mines;
+        // Null in worlds from before there were any.
+        readonly Ravines ravines;
         // Null if the land starts without tall grass.
         readonly GrassPatches grass;
         // Null if nobody lives there.
@@ -96,6 +98,8 @@ namespace MinerBuilder
         readonly Column[] map = new Column[MapSize * MapSize];
         readonly List<Tree> trees = new List<Tree>();
         readonly List<Arch> arches = new List<Arch>();
+        // By cell, and null for those without one.
+        readonly Dictionary<Vector2Int, Arch?> allArches = new Dictionary<Vector2Int, Arch?>();
         readonly bool[] solid = new bool[LandHeight + 1];
         int cornerX, cornerZ;
         readonly float[] distances = new float[9];
@@ -106,7 +110,8 @@ namespace MinerBuilder
         {
             if (land >= HollowRegions)
             {
-                caves = new Caves(seed);
+                if (land >= SplitGround) ravines = new Ravines(seed, SplitAt);
+                caves = new Caves(seed, ravines);
                 mines = new Mineshafts(seed, land >= SprawlingMines, GroundAt);
             }
             if (land >= TallGrass) grass = new GrassPatches(seed);
@@ -124,6 +129,9 @@ namespace MinerBuilder
 
         /// <summary>The old mines in this land, or null if it has none.</summary>
         public Mineshafts Mines => mines;
+
+        /// <summary>The ravines in this land, or null if it has none.</summary>
+        public Ravines Ravines => ravines;
 
         /// <summary>The villages in this land, or null if it has none.</summary>
         public Villages Settlements => villages;
@@ -529,8 +537,8 @@ namespace MinerBuilder
             if (column.Offshore > -6f) return Lift + column.Base - 6;
             // Nothing digs through rocks that stand on a narrow foot, or through bridges.
             if (column.Region == Region.Blossom || column.Region == Region.Autumn && column.Bridge < 10f) return Lift + column.Base - 5;
-            // The surface is open in some areas only, and never where the player starts. Cliffs can have caves in their side anywhere.
-            bool open = x * x + z * z > 30 * 30 && Noise(x / 45f, z / 45f, 109) > 0.6f;
+            // The surface is open at ravines and in some areas, and never where the player starts. Cliffs can have caves in their side anywhere.
+            bool open = x * x + z * z > 30 * 30 && (Noise(x / 45f, z / 45f, 109) > 0.6f || ravines != null && ravines.IsOpenAt(x, z));
             return Lift + column.Ground - (open ? 0 : 5);
         }
 
@@ -544,7 +552,19 @@ namespace MinerBuilder
         Mineshafts.Ground GroundAt(int x, int z)
         {
             Column column = ColumnAt(x, z);
-            return new Mineshafts.Ground { Y = Lift + column.Ground, NearWater = column.Offshore > -5f };
+            bool isSplit = ravines != null && ravines.IsOpenAt(x, z, 6f);
+            return new Mineshafts.Ground { Y = Lift + column.Ground, IsUnsafe = column.Offshore > -5f || isSplit };
+        }
+
+        // Nothing here may ask the ravines, which are only being laid out.
+        Ravines.Ground SplitAt(int x, int z)
+        {
+            Column column = ColumnAt(x, z);
+            bool isFirm = column.Offshore <= -8f && column.Region != Region.Blossom && (column.Region != Region.Autumn || column.Bridge >= 14f);
+            return new Ravines.Ground
+            {
+                Y = Lift + column.Ground, CanOpen = isFirm && x * x + z * z > 45 * 45 && !IsNearArch(x, z),
+            };
         }
 
         // Villages
@@ -566,17 +586,18 @@ namespace MinerBuilder
                 Mathf.RoundToInt((cellZ + (Random01(cellX, 1, cellZ, 27) - 0.5f) * 0.5f) * RegionSize));
         }
 
-        /// <summary>True if no arch stands in the way of a village and no mine comes up into it.</summary>
+        /// <summary>True if no arch stands in the way of a village, no ravine is open there and no mine comes up into it.</summary>
         bool IsFree(Vector3Int center)
         {
             const float reach = ArchReach + Village.Radius;
             for (int cz = Mathf.FloorToInt((center.z - reach) / ArchCell); cz <= Mathf.FloorToInt((center.z + reach) / ArchCell); cz++)
             for (int cx = Mathf.FloorToInt((center.x - reach) / ArchCell); cx <= Mathf.FloorToInt((center.x + reach) / ArchCell); cx++)
             {
-                if (!FindArch(cx, cz, out Arch arch)) continue;
+                if (!(ArchIn(cx, cz) is Arch arch)) continue;
                 float dx = arch.X - center.x, dz = arch.Z - center.z, apart = Village.Radius + arch.Radius + 12f;
                 if (dx * dx + dz * dz < apart * apart) return false;
             }
+            if (ravines != null && ravines.IsOpenWithin(center.x, center.z, Village.Reach)) return false;
             return mines == null || mines.LeavesRoom(center, Village.Reach, 7);
         }
 
@@ -591,18 +612,35 @@ namespace MinerBuilder
             for (int cz = firstZ; cz <= lastZ; cz++)
             for (int cx = firstX; cx <= lastX; cx++)
             {
-                if (FindArch(cx, cz, out Arch arch)) arches.Add(arch);
+                Arch? arch = ArchIn(cx, cz);
+                if (arch != null) arches.Add(arch.Value);
             }
         }
 
-        /// <summary>The arch in a cell, if there is one.</summary>
-        bool FindArch(int cellX, int cellZ, out Arch arch)
+        /// <summary>The arch in a cell, if it has one.</summary>
+        Arch? ArchIn(int cellX, int cellZ)
         {
-            arch = default;
+            var key = new Vector2Int(cellX, cellZ);
+            if (allArches.TryGetValue(key, out Arch? known)) return known;
+            Arch? found = null;
             // There is always room for one near the start.
-            if (Random01(cellX, 0, cellZ, 87) > 0.5f && (cellX != 0 || cellZ != 0)) return false;
-            for (int attempt = 0; attempt < 6; attempt++)
-                if (TryArch(cellX, cellZ, attempt * 5, out arch)) return true;
+            bool any = Random01(cellX, 0, cellZ, 87) <= 0.5f || cellX == 0 && cellZ == 0;
+            for (int attempt = 0; any && found == null && attempt < 6; attempt++)
+                if (TryArch(cellX, cellZ, attempt * 5, out Arch arch)) found = arch;
+            allArches.Add(key, found);
+            return found;
+        }
+
+        /// <summary>True where a ravine could take away the ground under an arch.</summary>
+        bool IsNearArch(int x, int z)
+        {
+            for (int cz = Mathf.FloorToInt((z - ArchReach) / (float)ArchCell); cz <= Mathf.FloorToInt((z + ArchReach) / (float)ArchCell); cz++)
+            for (int cx = Mathf.FloorToInt((x - ArchReach) / (float)ArchCell); cx <= Mathf.FloorToInt((x + ArchReach) / (float)ArchCell); cx++)
+            {
+                if (!(ArchIn(cx, cz) is Arch arch)) continue;
+                float dx = x - arch.X, dz = z - arch.Z, reach = arch.Radius + 10f;
+                if (dx * dx + dz * dz < reach * reach) return true;
+            }
             return false;
         }
 

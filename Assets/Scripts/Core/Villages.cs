@@ -36,7 +36,7 @@ namespace MinerBuilder
         const int MostDug = 15;
         // In the first region, the village is this far from where the player starts.
         const float NearestToStart = 58f, FarthestFromStart = 135f;
-        const int MostChecked = 200;
+        const int MostChecked = 800;
         const int MostShared = 64;
 
         static readonly Dictionary<Vector3Int, Lazy<Village>> shared = new Dictionary<Vector3Int, Lazy<Village>>();

@@ -67,7 +67,7 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
-        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(LandGenerator.Biomes, LandGenerator.Regions, LandGenerator.HollowRegions, LandGenerator.SprawlingMines, LandGenerator.TallGrass, LandGenerator.Villages)] byte land)
+        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(LandGenerator.Biomes, LandGenerator.Regions, LandGenerator.HollowRegions, LandGenerator.SprawlingMines, LandGenerator.TallGrass, LandGenerator.SplitGround, LandGenerator.Villages)] byte land)
         {
             var a = new VoxelWorld(LandGenerator.Create(land, 5, Biome.All).Generate);
             var b = new VoxelWorld(LandGenerator.Create(land, 5, Biome.All).Generate);
@@ -414,6 +414,63 @@ namespace MinerBuilder.Tests
             }
             Assert.Greater(chests, 3);
             Assert.AreEqual(0, a.Unsaved.Count, "looking at them changes nothing");
+        }
+
+        [Test]
+        public void Ravines_SplitTheGroundNearTheStart()
+        {
+            for (int seed = 1; seed <= 12; seed++)
+            {
+                var land = new Landscape(seed);
+                IReadOnlyList<Vector3Int> line = land.Ravines.LineOf(Vector2Int.zero, buried: false);
+                Assert.IsNotNull(line, $"seed {seed} has none near the start");
+                var world = new VoxelWorld(land.Generate);
+                var before = new VoxelWorld(new Landscape(seed, LandGenerator.TallGrass).Generate);
+                Vector3Int middle = line[line.Count / 2];
+                int top = world.SurfaceY(middle.x, middle.z);
+                // Only a mine's bridge can be in the way.
+                if (world.GetBlock(middle.x, top - 1, middle.z) != Blocks.Planks) Assert.Less(top, middle.y + 3, $"seed {seed}: nothing is above the floor");
+                Assert.Greater(before.SurfaceY(middle.x, middle.z), middle.y + 30, $"seed {seed}: it is deep");
+
+                int open = 0;
+                foreach (Vector3Int spot in line)
+                    if (world.SurfaceY(spot.x, spot.z) < before.SurfaceY(spot.x, spot.z) - 10) open++;
+                Assert.GreaterOrEqual(open, line.Count * 3 / 4, $"seed {seed}: it is open along most of its length");
+                Assert.Greater(Vector3Int.Distance(line[0], line[line.Count - 1]), 35f, $"seed {seed}: it is long");
+
+                // The same again from the other end.
+                var again = new VoxelWorld(new Landscape(seed).Generate);
+                for (int i = line.Count - 1; i >= 0; i--)
+                for (int y = 1; y < Chunk.Height; y++)
+                    Assert.AreEqual(world.GetBlock(line[i].x, y, line[i].z), again.GetBlock(line[i].x, y, line[i].z));
+            }
+            Assert.IsNull(new Landscape(1, LandGenerator.TallGrass).Ravines, "worlds from before stay as they are");
+        }
+
+        [Test]
+        public void Ravines_AreCrossedByMineshafts()
+        {
+            int crossedOpen = 0, crossedBuried = 0;
+            const int seeds = 10;
+            for (int seed = 1; seed <= seeds; seed++)
+            {
+                var land = new Landscape(seed);
+                var world = new VoxelWorld(land.Generate);
+                // Planks high above the floor of the ravine, with room to walk on them.
+                int Bridges(bool buried)
+                {
+                    int planks = 0;
+                    foreach (Vector3Int spot in land.Ravines.LineOf(Vector2Int.zero, buried))
+                        for (int y = Mathf.Max(spot.y, Caves.LavaLevel) + 4; y < spot.y + 60; y++)
+                            if (world.GetBlock(spot.x, y, spot.z) == Blocks.Planks && world.GetBlock(spot.x, y + 1, spot.z) == Blocks.Air
+                                && world.GetBlock(spot.x, y - 1, spot.z) == Blocks.Air && world.GetBlock(spot.x, y - 3, spot.z) == Blocks.Air) planks++;
+                    return planks;
+                }
+                if (Bridges(buried: false) > 0) crossedOpen++;
+                if (Bridges(buried: true) > 0) crossedBuried++;
+            }
+            Assert.GreaterOrEqual(crossedOpen, seeds / 2);
+            Assert.GreaterOrEqual(crossedBuried, seeds / 3);
         }
 
         /// <summary>Stone with a pool of lava three deep next to one of water, with a wall one block thick between them.</summary>
@@ -2789,6 +2846,56 @@ namespace MinerBuilder.Tests
             Assert.AreEqual(Vector3.zero, swing.Current.Turn);
         }
 
+        /// <summary>Walks at 100 frames a second and counts the steps.</summary>
+        static int CountSteps(Stride stride, float speed, float seconds, bool grounded = true)
+        {
+            int steps = 0;
+            for (int i = 0; i < Mathf.RoundToInt(seconds * 100f); i++)
+                if (stride.Tick(speed * 0.01f, grounded, 0.01f)) steps++;
+            return steps;
+        }
+
+        [Test]
+        public void Stride_BobsOnlyWhileWalkingOnTheGround()
+        {
+            var stride = new Stride();
+            Assert.AreEqual(0, CountSteps(stride, 0f, 1f));
+            Assert.AreEqual(Vector2.zero, stride.Bob);
+
+            // 9 blocks are 4 steps, as the first one is shorter.
+            Assert.AreEqual(4, CountSteps(stride, 4.5f, 2f));
+            Assert.AreNotEqual(Vector2.zero, stride.Bob);
+            CountSteps(stride, 0f, 0.5f);
+            Assert.AreEqual(Vector2.zero, stride.Bob);
+
+            CountSteps(stride, 7f, 1f);
+            Assert.AreEqual(0, CountSteps(stride, 7f, 0.5f, grounded: false));
+            Assert.AreEqual(Vector2.zero, stride.Bob);
+        }
+
+        [Test]
+        public void Stride_BobsSmoothlyAndIsLowestWhenAFootComesDown()
+        {
+            var stride = new Stride();
+            Vector2 last = stride.Bob;
+            bool left = false, right = false;
+            for (int i = 0; i < 1000; i++)
+            {
+                // Sets off, sprints, stops and jumps along the way.
+                float speed = i % 300 > 250 ? 0f : i < 500 ? 4.5f : 7f;
+                bool stepped = stride.Tick(speed * 0.01f, i % 400 < 350, 0.01f);
+                Vector2 bob = stride.Bob;
+                Assert.Less((bob - last).magnitude, 0.012f);
+                Assert.That(bob.y, Is.InRange(-Stride.Dip * Stride.MaxStrength - 1e-4f, 1e-4f));
+                Assert.LessOrEqual(Mathf.Abs(bob.x), Stride.Sway * Stride.MaxStrength + 1e-4f);
+                if (stepped && i % 300 > 50 && i % 400 > 50) Assert.Less(bob.y, -Stride.Dip * 0.9f);
+                left |= bob.x < -0.02f;
+                right |= bob.x > 0.02f;
+                last = bob;
+            }
+            Assert.IsTrue(left && right);
+        }
+
         /// <summary>Flat ground of one kind up to y = 9, with its chunks around the start loaded.</summary>
         static VoxelWorld FieldOf(ushort ground)
         {
@@ -3336,15 +3443,17 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
-        public void Villages_ThereIsAlwaysOneNearTheStart()
+        public void Villages_ThereIsOneNearTheStart()
         {
             for (int seed = 1; seed <= 10; seed++)
             {
-                Village village = new Landscape(seed).Settlements.VillageOf(0, 0);
+                var land = new Landscape(seed);
+                Village village = land.Settlements.VillageOf(0, 0);
                 Assert.IsNotNull(village, $"seed {seed}");
+                Assert.IsFalse(land.Ravines.IsOpenWithin(village.Center.x, village.Center.z, Village.Radius), $"seed {seed}: no ravine runs through it");
                 Assert.That(FlatDistance(village.Center, Vector3.zero), Is.InRange(50f, 140f), $"seed {seed}");
             }
-            Assert.IsNull(new Landscape(1, LandGenerator.TallGrass).Settlements, "worlds from before stay as they are");
+            Assert.IsNull(new Landscape(1, LandGenerator.SplitGround).Settlements, "worlds from before stay as they are");
         }
 
         [Test]
