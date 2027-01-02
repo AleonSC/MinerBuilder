@@ -16,8 +16,10 @@ namespace MinerBuilder
         public const byte SprawlingMines = 4;
         /// <summary>The same again with tall grass standing on it from the start.</summary>
         public const byte TallGrass = 5;
+        /// <summary>The same again with chiselled wood holding up the mines.</summary>
+        public const byte ChiselledMines = 6;
         /// <summary>What new worlds get. Worlds remember theirs, because only changed chunks are saved.</summary>
-        public const byte Latest = TallGrass;
+        public const byte Latest = ChiselledMines;
 
         const int IronLevel = TerrainGenerator.AddedDepth + 20;
 

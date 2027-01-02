@@ -54,6 +54,15 @@ namespace MinerBuilder
 
         CarvedBlock() { }
 
+        /// <summary>One that can be changed without changing this. Mines use the same one in many places.</summary>
+        public CarvedBlock Copy()
+        {
+            var copy = new CarvedBlock();
+            Array.Copy(cells, copy.cells, Volume);
+            copy.materials.AddRange(materials);
+            return copy;
+        }
+
         public bool IsSolid(int x, int y, int z) => cells[Index(x, y, z)] != 0;
         public ushort GetBlock(int x, int y, int z) => materials[cells[Index(x, y, z)]].Id;
         public byte GetLook(int x, int y, int z) => materials[cells[Index(x, y, z)]].Look;

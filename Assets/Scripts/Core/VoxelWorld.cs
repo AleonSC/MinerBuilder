@@ -222,7 +222,7 @@ namespace MinerBuilder
             }
         }
 
-        /// <summary>The voxels at a place, or null if it holds a plain block or air.</summary>
+        /// <summary>The voxels at a place, or null if it holds a plain block or air. Other places may use the same ones, so only change a copy.</summary>
         public CarvedBlock GetCarved(Vector3Int p) => p.y < 0 || p.y >= Chunk.Height ? null
             : GetChunk(ChunkOf(p.x, p.z)).GetCarved(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask);
 
@@ -335,6 +335,7 @@ namespace MinerBuilder
                 if (GetBlock(p) == id) SetBlock(p, id, look);
                 return;
             }
+            carved = carved.Copy();
             carved.SetLook(id, look);
             StoreCarved(p, carved);
         }
@@ -421,7 +422,7 @@ namespace MinerBuilder
             return carved;
         }
 
-        CarvedBlock Carve(Vector3Int p) => GetCarved(p) ?? new CarvedBlock(Blocks.Get(GetBlock(p)).IsOpen ? Blocks.Air : GetBlock(p), GetLook(p));
+        CarvedBlock Carve(Vector3Int p) => GetCarved(p)?.Copy() ?? new CarvedBlock(Blocks.Get(GetBlock(p)).IsOpen ? Blocks.Air : GetBlock(p), GetLook(p));
 
         void StoreCarved(Vector3Int p, CarvedBlock carved)
         {
