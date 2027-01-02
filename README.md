@@ -279,6 +279,10 @@ The **Fog distance** slider in the pause menu sets how far you can see, from 32 
 | Low | 30 blocks | Coarser |
 | Off | | Outside there are none. Caves stay dark |
 
+## Head bob
+
+The view and what you hold bob as you walk, a bit more when you sprint. Turn it off with **Head bob** in the pause menu.
+
 ## Worlds
 
 Click Play in the main menu to open, make or delete a world. To switch worlds while playing, press Esc and choose **Save and quit to main menu**.

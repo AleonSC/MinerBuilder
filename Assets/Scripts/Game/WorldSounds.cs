@@ -6,7 +6,6 @@ namespace MinerBuilder
     /// <summary>The sounds that go with being in the world: footsteps, splashes, pickups, running machines, wind, birds, caves and lava.</summary>
     public sealed class WorldSounds : MonoBehaviour
     {
-        const float StepLength = 2.1f;
         // A plain jump comes down at 8.5.
         const float SoftLanding = 5f, HardLanding = 20f;
         // How far below the surface the wind starts to fade, and where only the cave is left.
@@ -29,7 +28,6 @@ namespace MinerBuilder
         readonly WaterSounds water = new WaterSounds();
         AudioSource wind, cave, lava;
         Vector3 lastSpot;
-        float walked;
         float nextBird, nextLook;
         bool nearLava;
 
@@ -47,6 +45,7 @@ namespace MinerBuilder
             lastSpot = player.transform.position;
             nextBird = Random.Range(4f, 12f);
             player.Landed += OnLanded;
+            player.Stepped += OnStepped;
             player.Health.Hurt += OnHurt;
             player.Health.Died += OnHurt;
             worldView.World.Drops.PickedUp += OnPickedUp;
@@ -57,6 +56,7 @@ namespace MinerBuilder
         void OnDestroy()
         {
             player.Landed -= OnLanded;
+            player.Stepped -= OnStepped;
             player.Health.Hurt -= OnHurt;
             player.Health.Died -= OnHurt;
             worldView.World.Drops.PickedUp -= OnPickedUp;
@@ -69,12 +69,12 @@ namespace MinerBuilder
         {
             AudioListener.pause = player.Paused;
             if (player.Paused) return;
-            Walk();
+            Splash();
             RunMachines();
             Surround();
         }
 
-        void Walk()
+        void Splash()
         {
             Vector3 moved = player.transform.position - lastSpot;
             lastSpot = player.transform.position;
@@ -82,21 +82,17 @@ namespace MinerBuilder
             float depth = VoxelPhysics.WaterDepth(worldView.World, body);
             string sound = water.Next(moved, depth, body.size.y, Time.deltaTime, out float volume, out float pitch);
             if (sound != null) Sounds.Play(sound, volume, pitch);
+        }
 
-            moved.y = 0f;
+        void OnStepped()
+        {
             // In water the splashing takes the place of the steps.
-            if (!player.Grounded || depth > 0f) return;
-            // The first step comes soon after setting off.
-            walked = moved == Vector3.zero ? StepLength * 0.6f : walked + moved.magnitude;
-            if (walked < StepLength) return;
-            walked = 0f;
-            Step(0.8f, 1f);
+            if (VoxelPhysics.WaterDepth(worldView.World, player.Body) <= 0f) Step(0.8f, 1f);
         }
 
         void OnLanded(float speed)
         {
             if (speed < SoftLanding) return;
-            walked = 0f;
             float force = Mathf.InverseLerp(SoftLanding, HardLanding, speed);
             Step(1f, Mathf.Lerp(0.95f, 0.75f, force));
             if (force > 0.4f) Play("place", force, 0.8f);

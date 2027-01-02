@@ -52,19 +52,20 @@ namespace MinerBuilder
             Ui.Stretch(backdrop.rectTransform, 0f);
             screen = backdrop.gameObject;
 
-            Transform panel = Ui.AddPanel("Pause", screen.transform, Vector2.zero, new Vector2(560f, 640f));
+            Transform panel = Ui.AddPanel("Pause", screen.transform, Vector2.zero, new Vector2(560f, 690f));
             main = panel.gameObject;
-            Ui.AddText("Title", panel, Ui.Center, new Vector2(0f, 250f), new Vector2(500f, 70f), 48, TextAnchor.MiddleCenter).text = "Paused";
-            world = Ui.AddText("World", panel, Ui.Center, new Vector2(0f, 195f), new Vector2(500f, 40f), 24, TextAnchor.MiddleCenter);
+            Ui.AddText("Title", panel, Ui.Center, new Vector2(0f, 272f), new Vector2(500f, 70f), 48, TextAnchor.MiddleCenter).text = "Paused";
+            world = Ui.AddText("World", panel, Ui.Center, new Vector2(0f, 217f), new Vector2(500f, 40f), 24, TextAnchor.MiddleCenter);
             world.supportRichText = false;
             var size = new Vector2(440f, 64f);
-            Ui.AddTextButton("Resume", panel, new Vector2(0f, 120f), size, Ui.Accent, player.Resume);
-            Ui.AddTextButton("Controls", panel, new Vector2(0f, 40f), size, Ui.Control, () => ShowControls(true));
-            Ui.AddTextButton("Save and quit to main menu", panel, new Vector2(0f, -40f), size, Ui.Control, Quit);
-            Ui.AddVolume(panel, new Vector2(0f, -107f));
-            Ui.AddSetting("Fog distance", panel, new Vector2(0f, -147f), FogSetting.Slider, value => FogSetting.Slider = value);
-            Ui.AddChoice("Shadows", panel, new Vector2(0f, -190f), ShadowSetting.Names, ShadowSetting.Level, value => ShadowSetting.Level = value);
-            status = Ui.AddText("Status", panel, Ui.Center, new Vector2(0f, -264f), new Vector2(520f, 90f), 20, TextAnchor.MiddleCenter);
+            Ui.AddTextButton("Resume", panel, new Vector2(0f, 142f), size, Ui.Accent, player.Resume);
+            Ui.AddTextButton("Controls", panel, new Vector2(0f, 62f), size, Ui.Control, () => ShowControls(true));
+            Ui.AddTextButton("Save and quit to main menu", panel, new Vector2(0f, -18f), size, Ui.Control, Quit);
+            Ui.AddVolume(panel, new Vector2(0f, -85f));
+            Ui.AddSetting("Fog distance", panel, new Vector2(0f, -125f), FogSetting.Slider, value => FogSetting.Slider = value);
+            Ui.AddChoice("Shadows", panel, new Vector2(0f, -168f), ShadowSetting.Names, ShadowSetting.Level, value => ShadowSetting.Level = value);
+            Ui.AddChoice("Head bob", panel, new Vector2(0f, -211f), BobSetting.Names, BobSetting.On ? 1 : 0, value => BobSetting.On = value == 1);
+            status = Ui.AddText("Status", panel, Ui.Center, new Vector2(0f, -287f), new Vector2(520f, 90f), 20, TextAnchor.MiddleCenter);
 
             controls = Ui.AddControls(screen.transform, Vector2.zero, () => ShowControls(false));
         }

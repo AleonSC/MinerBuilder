@@ -2787,6 +2787,56 @@ namespace MinerBuilder.Tests
             Assert.AreEqual(Vector3.zero, swing.Current.Turn);
         }
 
+        /// <summary>Walks at 100 frames a second and counts the steps.</summary>
+        static int CountSteps(Stride stride, float speed, float seconds, bool grounded = true)
+        {
+            int steps = 0;
+            for (int i = 0; i < Mathf.RoundToInt(seconds * 100f); i++)
+                if (stride.Tick(speed * 0.01f, grounded, 0.01f)) steps++;
+            return steps;
+        }
+
+        [Test]
+        public void Stride_BobsOnlyWhileWalkingOnTheGround()
+        {
+            var stride = new Stride();
+            Assert.AreEqual(0, CountSteps(stride, 0f, 1f));
+            Assert.AreEqual(Vector2.zero, stride.Bob);
+
+            // 9 blocks are 4 steps, as the first one is shorter.
+            Assert.AreEqual(4, CountSteps(stride, 4.5f, 2f));
+            Assert.AreNotEqual(Vector2.zero, stride.Bob);
+            CountSteps(stride, 0f, 0.5f);
+            Assert.AreEqual(Vector2.zero, stride.Bob);
+
+            CountSteps(stride, 7f, 1f);
+            Assert.AreEqual(0, CountSteps(stride, 7f, 0.5f, grounded: false));
+            Assert.AreEqual(Vector2.zero, stride.Bob);
+        }
+
+        [Test]
+        public void Stride_BobsSmoothlyAndIsLowestWhenAFootComesDown()
+        {
+            var stride = new Stride();
+            Vector2 last = stride.Bob;
+            bool left = false, right = false;
+            for (int i = 0; i < 1000; i++)
+            {
+                // Sets off, sprints, stops and jumps along the way.
+                float speed = i % 300 > 250 ? 0f : i < 500 ? 4.5f : 7f;
+                bool stepped = stride.Tick(speed * 0.01f, i % 400 < 350, 0.01f);
+                Vector2 bob = stride.Bob;
+                Assert.Less((bob - last).magnitude, 0.012f);
+                Assert.That(bob.y, Is.InRange(-Stride.Dip * Stride.MaxStrength - 1e-4f, 1e-4f));
+                Assert.LessOrEqual(Mathf.Abs(bob.x), Stride.Sway * Stride.MaxStrength + 1e-4f);
+                if (stepped && i % 300 > 50 && i % 400 > 50) Assert.Less(bob.y, -Stride.Dip * 0.9f);
+                left |= bob.x < -0.02f;
+                right |= bob.x > 0.02f;
+                last = bob;
+            }
+            Assert.IsTrue(left && right);
+        }
+
         /// <summary>Flat ground of one kind up to y = 9, with its chunks around the start loaded.</summary>
         static VoxelWorld FieldOf(ushort ground)
         {
