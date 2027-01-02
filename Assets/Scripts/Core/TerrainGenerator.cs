@@ -46,6 +46,8 @@ namespace MinerBuilder
             }
         }
 
+        public override string PlaceName(int x, int z) => map.At(x, z, out _).Name;
+
         /// <summary>Y of the top ground block in a column, and the biome there.</summary>
         public int GroundHeight(int x, int z, out Biome biome)
         {

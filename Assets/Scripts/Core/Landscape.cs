@@ -116,6 +116,17 @@ namespace MinerBuilder
         /// <summary>The region a column belongs to.</summary>
         public Region RegionAt(int x, int z) => ColumnAt(x, z).Region;
 
+        public override string PlaceName(int x, int z)
+        {
+            Region region = RegionAt(x, z);
+            return region switch
+            {
+                Region.Blossom => "Blossom valley",
+                Region.Autumn => "Autumn forest",
+                _ => region.ToString(),
+            };
+        }
+
         /// <summary>The old mines in this land, or null if it has none.</summary>
         public Mineshafts Mines => mines;
 

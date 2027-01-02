@@ -33,6 +33,9 @@ namespace MinerBuilder
 
         public abstract void Generate(Chunk chunk, Vector2Int coord);
 
+        /// <summary>What the region or biome of a column is called, for the player to read.</summary>
+        public abstract string PlaceName(int x, int z);
+
         /// <summary>Stone or ore.</summary>
         protected ushort Underground(int x, int y, int z)
         {
