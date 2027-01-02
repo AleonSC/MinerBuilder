@@ -18,6 +18,8 @@ namespace MinerBuilder
 
         ushort[] blocks = new ushort[0];
         byte[] looks = new byte[0];
+        // How much is in each block of water. Most chunks have none.
+        byte[] water = new byte[0];
         readonly ushort[] opaque = new ushort[Height];
         readonly Dictionary<int, CarvedBlock> carved = new Dictionary<int, CarvedBlock>();
         readonly Dictionary<int, Inventory> containers = new Dictionary<int, Inventory>();
@@ -26,6 +28,9 @@ namespace MinerBuilder
 
         /// <summary>Raised when the items in any container change.</summary>
         public event Action ContentsChanged;
+
+        /// <summary>How many blocks have water in them.</summary>
+        public int WaterCount { get; private set; }
 
         /// <summary>Everything from this y up is air.</summary>
         public int Layers => blocks.Length / Layer;
@@ -60,12 +65,41 @@ namespace MinerBuilder
                 }
                 if (Blocks.Get(blocks[index]).Opaque) opaque[y]--;
                 if (Blocks.Get(value).Opaque) opaque[y]++;
+                if (blocks[index] == Blocks.Water)
+                {
+                    WaterCount--;
+                    water[index] = 0;
+                }
+                if (value == Blocks.Water)
+                {
+                    WaterCount++;
+                    if (water.Length < blocks.Length) Array.Resize(ref water, blocks.Length);
+                }
                 blocks[index] = value;
             }
         }
 
         /// <summary>The block at a place counted through: x first, then z, then y.</summary>
         internal ushort At(int index) => index < blocks.Length ? blocks[index] : Blocks.Air;
+
+        /// <summary>The amount of water in a block that has some. Counted like <see cref="At"/>.</summary>
+        internal byte WaterAt(int index) => water[index];
+
+        /// <summary>Changes how much water is at a place, which is air if there is none left.</summary>
+        internal void SetWater(int x, int y, int z, int amount)
+        {
+            ushort id = amount > 0 ? Blocks.Water : Blocks.Air;
+            if (this[x, y, z] != id) this[x, y, z] = id;
+            if (amount > 0) water[Index(x, y, z)] = (byte)amount;
+        }
+
+        /// <summary>Gives water that came without an amount as much as it has in a lake at rest.</summary>
+        internal void FillWater()
+        {
+            if (WaterCount == 0) return;
+            for (int i = 0; i < blocks.Length; i++)
+                if (blocks[i] == Blocks.Water && water[i] == 0) water[i] = (byte)(At(i + Layer) == Blocks.Water ? Water.Full : Water.Still);
+        }
 
         /// <summary>The look picked for one block. See <see cref="BlockLooks"/> for what the number means.</summary>
         public byte GetLook(int x, int y, int z)

@@ -51,7 +51,7 @@ Worlds from before regions or water keep their old terrain. Make a new world to 
 
 - It is pitch dark down there, and monsters live in the dark. Bring torches.
 - Lava burns anything you drop in it. It hurts you and slows you down. Hold Space to get out.
-- Dig next to lava and it runs in and down, like water. Where the two meet they turn to stone.
+- Dig next to lava and it runs in and down. Where it meets water they turn to stone.
 
 Only new worlds have these. Older ones keep the ground they started with: those from before deep mines have smaller mines.
 
@@ -93,8 +93,13 @@ If you die you wake up where the world began, with everything you carried. Falli
 ## Water
 
 - Hold Space to float. Hold it against the shore to climb out.
-- Dig next to water and it runs in and down, but never sideways into places that were already open.
-- Blocks and bits can be placed in water. Drops float.
+- Water flows. Dig into a lake and it pours out, falls, and spreads until everything it reaches is level, also through tunnels and up shafts.
+- None is made from nothing: whatever runs out is missing from where it came from. A pond can run dry, a big lake hardly drops.
+- It stops at the edge of the hole. To drain a lake, dig as deep as its bottom.
+- Blocks and bits can be placed in water, which rises to make room. Drops float.
+- Flowing water washes torches away. Puddles too thin to run on dry up.
+
+Lakes that were dug open before water could flow start to run out when you come near.
 
 ## Animals
 
@@ -278,6 +283,8 @@ Worlds are 384 blocks tall: at least 120 blocks of ground down to bedrock, and a
 **Change a sound:** replace its file. Files that only differ in the number at the end are variations, and the game picks one at random. Add another number for more variety.
 
 **Add a block:** add an id and a `Define` line in `Blocks.cs`, then add its PNG to every style folder with Read/Write enabled and compression off. Its bits are added by themselves. It sounds like the tool that mines it, unless you pass `sound:`.
+
+**Change how water flows:** how fast it falls and spreads, when it stops and when puddles dry up is at the top of `Water.cs`. Each block of water holds an amount up to `Water.Full`.
 
 **Add a block that holds items:** also pass `slots:` in its `Define` line. Opening, saving, mining and pipes then work like with a chest.
 

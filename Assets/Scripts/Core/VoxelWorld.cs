@@ -19,6 +19,7 @@ namespace MinerBuilder
         public PipeNetwork Pipes { get; }
         public ItemDrops Drops { get; }
         public Lighting Light { get; }
+        public Water Water { get; }
         /// <summary>Every machine that was ever used, as of the last tick.</summary>
         public IReadOnlyList<(Vector3Int Position, Machine Machine)> Machines => machines;
 
@@ -34,13 +35,15 @@ namespace MinerBuilder
             Pipes = new PipeNetwork(this);
             Drops = new ItemDrops(this);
             Light = new Lighting(this);
+            Water = new Water(this);
             // The first to hear of it, so everyone after this finds the new light.
             BlockChanged += Light.Update;
         }
 
-        /// <summary>Runs all pipes and machines.</summary>
+        /// <summary>Runs all pipes and machines, and lets water flow.</summary>
         public void Tick(float seconds)
         {
+            Water.Tick(seconds);
             Pipes.Tick(seconds);
 
             machines.Clear();
@@ -62,6 +65,7 @@ namespace MinerBuilder
                 generate(chunk, coord);
                 chunk.ContentsChanged += () => unsaved.Add(coord);
                 chunks.Add(coord, chunk);
+                Water.Add(coord, chunk);
             }
             return chunk;
         }
@@ -85,22 +89,44 @@ namespace MinerBuilder
         /// <summary>True for water and lava.</summary>
         public bool IsLiquid(Vector3Int p) => Blocks.Get(GetBlock(p)).IsLiquid;
 
-        /// <summary>Returns false if the position is above or below the world. Water and lava run into places that become air.</summary>
+        /// <summary>How high the water or lava in a block stands, from 0 to 1. It is full if there is more on top.</summary>
+        public float LiquidHeight(Vector3Int p)
+        {
+            ushort id = GetBlock(p);
+            if (!Blocks.Get(id).IsLiquid) return 0f;
+            if (GetBlock(p + Vector3Int.up) == id) return 1f;
+            return id == Blocks.Water ? Water.AmountAt(p) / (float)Water.Full : ChunkMesher.WaterHeight;
+        }
+
+        /// <summary>
+        /// Returns false if the position is above or below the world. Water and lava run into places that become air, and
+        /// water makes room for anything else.
+        /// </summary>
         public bool SetBlock(Vector3Int p, ushort id, byte look = BlockLooks.Follow)
         {
             if (p.y < 0 || p.y >= Chunk.Height) return false;
             Vector2Int coord = ChunkOf(p.x, p.z);
             Chunk chunk = GetChunk(coord);
+            int water = Water.AmountAt(p);
             chunk[p.x & Chunk.Mask, p.y, p.z & Chunk.Mask] = id;
             chunk.SetLook(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask, look);
-            unsaved.Add(coord);
+            if (id == Blocks.Water) Water.Place(p);
+            AfterChange(p, water);
+            return true;
+        }
+
+        void AfterChange(Vector3Int p, int waterBefore)
+        {
+            MarkUnsaved(p);
             BlockChanged?.Invoke(p);
+            ushort id = GetBlock(p);
             if (id == Blocks.Air)
             {
                 LetTorchesFall(p);
-                LetLiquidIn(p);
+                LetLavaIn(p);
+                Water.Wake(p);
             }
-            return true;
+            else if (id != Blocks.Water && waterBefore > 0) Water.Push(p, waterBefore);
         }
 
         /// <summary>The side a torch is held from: 1 for the ground below, 2 to 5 for a wall, or -1 for nothing at all.</summary>
@@ -124,22 +150,20 @@ namespace MinerBuilder
         }
 
         /// <summary>
-        /// Fills an empty place that touches water or lava, and everything open below it. It doesn't spread sideways
-        /// from there. Where water and lava meet they turn to stone.
+        /// Fills an empty place that touches lava, and everything open below it. It doesn't spread sideways from there.
+        /// Where it meets water it turns to stone.
         /// </summary>
-        void LetLiquidIn(Vector3Int p)
+        void LetLavaIn(Vector3Int p)
         {
-            ushort liquid = Blocks.Air;
-            for (int side = 0; side < 6 && liquid == Blocks.Air; side++)
-                if (side != 1 && IsLiquid(p + ChunkMesher.Directions[side])) liquid = GetBlock(p + ChunkMesher.Directions[side]);
-            if (liquid == Blocks.Air) return;
+            bool touches = false;
+            for (int side = 0; side < 6; side++) touches |= side != 1 && GetBlock(p + ChunkMesher.Directions[side]) == Blocks.Lava;
+            if (!touches) return;
 
-            ushort other = liquid == Blocks.Water ? Blocks.Lava : Blocks.Water;
             for (; p.y >= 0 && GetBlock(p) == Blocks.Air; p.y--)
             {
                 bool meets = false;
-                foreach (Vector3Int side in ChunkMesher.Directions) meets |= GetBlock(p + side) == other;
-                SetBlock(p, meets ? Blocks.Stone : liquid);
+                foreach (Vector3Int side in ChunkMesher.Directions) meets |= IsWater(p + side);
+                SetBlock(p, meets ? Blocks.Stone : Blocks.Lava);
                 if (meets) return;
             }
         }
@@ -236,6 +260,7 @@ namespace MinerBuilder
 
         static Vector3Int CornerOf(Vector2Int chunk) => new Vector3Int(chunk.x * Chunk.Size, 0, chunk.y * Chunk.Size);
 
+        internal void MarkUnsaved(Vector2Int chunk) => unsaved.Add(chunk);
         internal void MarkUnsaved(Vector3Int p) => unsaved.Add(ChunkOf(p.x, p.z));
 
         /// <summary>The machine at a place, or null if there is none.</summary>
@@ -342,12 +367,9 @@ namespace MinerBuilder
         void StoreCarved(Vector3Int p, CarvedBlock carved)
         {
             Vector2Int coord = ChunkOf(p.x, p.z);
+            int water = Water.AmountAt(p);
             GetChunk(coord).SetCarved(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask, carved);
-            unsaved.Add(coord);
-            BlockChanged?.Invoke(p);
-            if (GetBlock(p) != Blocks.Air) return;
-            LetTorchesFall(p);
-            LetLiquidIn(p);
+            AfterChange(p, water);
         }
 
         static void AddTo(Dictionary<ushort, int> counts, ushort id, int amount)

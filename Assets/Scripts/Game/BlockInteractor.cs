@@ -244,8 +244,7 @@ namespace MinerBuilder
                 worldView.World.Drops.Add(stack, broken.Block + new Vector3(0.5f, 0.3f, 0.5f) + side * 0.5f, side * 2f + Vector3.up * 2f);
             }
             Sounds.PlayAt($"{Blocks.Get(broken.Id).Sound}_break", broken.Block + Vector3.one * 0.5f);
-            // Water ran into the hole.
-            if (worldView.World.IsWater(broken.Block)) Sounds.PlayAt("water_swim", broken.Block + Vector3.one * 0.5f, 0.6f, 0.9f);
+            if (worldView.World.Water.RunsInto(broken.Block)) Sounds.PlayAt("water_swim", broken.Block + Vector3.one * 0.5f, 0.6f, 0.9f);
             Wear();
             BlockBroken?.Invoke(broken);
         }

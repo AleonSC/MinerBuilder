@@ -12,6 +12,7 @@ namespace MinerBuilder
         [SerializeField, Tooltip("Seed for new worlds. 0 picks a random one.")] int newWorldSeed;
         [SerializeField, Range(1, 8)] int chunksPerFrame = 2;
         [SerializeField, Range(1, 32)] int restylesPerFrame = 3;
+        [SerializeField, Range(1, 32), Tooltip("How many chunks get new water when it flows.")] int waterPerFrame = 4;
         [SerializeField] Material blockMaterial;
         [SerializeField, Tooltip("See-through, seen from both sides.")] Material waterMaterial;
         [SerializeField, Tooltip("Shines by itself.")] Material lavaMaterial;
@@ -34,7 +35,7 @@ namespace MinerBuilder
 
         readonly Dictionary<Vector2Int, ChunkView> views = new Dictionary<Vector2Int, ChunkView>();
         readonly HashSet<Vector2Int> dirty = new HashSet<Vector2Int>();
-        readonly Queue<Vector2Int> restyle = new Queue<Vector2Int>();
+        readonly Queue<Vector2Int> restyle = new Queue<Vector2Int>(), flowing = new Queue<Vector2Int>();
         readonly List<Vector2Int> loadOrder = new List<Vector2Int>();
         readonly List<Vector2Int> toUnload = new List<Vector2Int>();
         readonly MeshData meshData = new MeshData(), waterData = new MeshData(), lavaData = new MeshData(), deepData = new MeshData();
@@ -107,6 +108,7 @@ namespace MinerBuilder
             });
             World.BlockChanged += OnBlockChanged;
             World.Light.Changed += Restyle;
+            World.Water.Changed += Flow;
             foreach ((ItemStack stack, Vector3 position) in State.Drops) World.Drops.Add(stack, position, Vector3.zero);
         }
 
@@ -160,6 +162,14 @@ namespace MinerBuilder
                 if (!dirty.Contains(coord) && views.TryGetValue(coord, out ChunkView view)) Rebuild(coord, view);
             }
             dirty.Clear();
+
+            for (int i = 0; i < waterPerFrame && flowing.Count > 0; i++)
+            {
+                Vector2Int coord = flowing.Dequeue();
+                if (!views.TryGetValue(coord, out ChunkView view)) continue;
+                ChunkMesher.BuildWater(World, Looks, coord, waterData);
+                ShowLiquid(waterData, ref view.Water, "Water", view.Land.transform, water);
+            }
 
             // Follows the slider, also while the game is paused.
             SetViewRadius(FogSetting.ChunksFor(FogSetting.End));
@@ -294,6 +304,12 @@ namespace MinerBuilder
         void Restyle(Vector2Int coord)
         {
             if (views.ContainsKey(coord) && !restyle.Contains(coord)) restyle.Enqueue(coord);
+        }
+
+        /// <summary>Redraws the water of a chunk in one of the next frames.</summary>
+        void Flow(Vector2Int coord)
+        {
+            if (views.ContainsKey(coord) && !flowing.Contains(coord)) flowing.Enqueue(coord);
         }
 
         void OnCurrentLookChanged()

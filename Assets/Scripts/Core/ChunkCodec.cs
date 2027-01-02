@@ -10,13 +10,14 @@ namespace MinerBuilder
     /// <summary>
     /// Reads and writes one chunk. A chunk starts with a list of the block and look names it uses,
     /// then stores each block as a position in that list, then the carved blocks, the items in containers,
-    /// the pipes that are doing something and the machines. All compressed.
+    /// the pipes that are doing something, the machines and the amounts of water. All compressed.
     /// </summary>
     public static class ChunkCodec
     {
         // Version 2 added carved blocks, version 3 containers, version 4 pipes, version 5 machines
         // and version 6 what pipes let through. Version 7 stores only the layers in use, for taller worlds.
-        const byte Version = 7;
+        // Version 8 added how much is in each block of water.
+        const byte Version = 8;
         const int OldHeight = 64;
 
         public static void Write(Stream stream, Chunk chunk, BlockLooks looks)
@@ -96,6 +97,9 @@ namespace MinerBuilder
                     writer.Write(machine.FuelLeft);
                     writer.Write(machine.FuelTotal);
                 }
+
+                for (int i = 0; i < cells.Length; i++)
+                    if (chunk.At(i) == Blocks.Water) writer.Write(chunk.WaterAt(i));
             }
         }
 
@@ -164,6 +168,10 @@ namespace MinerBuilder
                     machines[position] = (reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
                 }
 
+                var water = new byte[version < 8 ? 0 : cells.Length];
+                for (int i = 0; i < water.Length; i++)
+                    if (palette[cells[i]].Block == Blocks.Water) water[i] = Math.Min(reader.ReadByte(), (byte)Water.Full);
+
                 if (isOld) generate?.Invoke(chunk);
                 int bottom = isOld ? TerrainGenerator.AddedDepth : 0;
                 int cell = 0;
@@ -184,6 +192,8 @@ namespace MinerBuilder
                         (ushort block, byte look) = palette[cells[cell]];
                         chunk[x, y, z] = block;
                         chunk.SetLook(x, y, z, look);
+                        // Water without an amount gets one later.
+                        if (water.Length > 0 && water[cell] > 0) chunk.SetWater(x, y, z, water[cell]);
                     }
 
                     if (containers.TryGetValue(cell, out ItemStack[] stored))

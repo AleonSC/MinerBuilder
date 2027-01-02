@@ -367,6 +367,7 @@ namespace MinerBuilder.Tests
             world.SetBlock(new Vector3Int(8, 9, 2), Blocks.Stone);
             for (int y = 3; y < 7; y++) world.SetBlock(new Vector3Int(4, y, 1), y == 3 ? Blocks.Lava : Blocks.Air);
             world.SetBlock(new Vector3Int(4, 7, 1), Blocks.Air);
+            Settle(world);
             Assert.AreEqual(Blocks.Water, world.GetBlock(new Vector3Int(4, 5, 1)));
             Assert.AreEqual(Blocks.Stone, world.GetBlock(new Vector3Int(4, 4, 1)));
             Assert.AreEqual(Blocks.Lava, world.GetBlock(new Vector3Int(4, 3, 1)));
@@ -443,22 +444,306 @@ namespace MinerBuilder.Tests
             return world;
         }
 
+        /// <summary>A box full of stone up to y = 20 with nothing around it, and a room cut out of it for each pair of corners.</summary>
+        static VoxelWorld Rooms(params (Vector3Int From, Vector3Int To)[] rooms)
+        {
+            var world = new VoxelWorld((chunk, coord) =>
+            {
+                for (int y = 0; y <= 20; y++)
+                for (int z = 0; z < Chunk.Size; z++)
+                for (int x = 0; x < Chunk.Size; x++)
+                    chunk[x, y, z] = Blocks.Stone;
+            });
+            foreach ((Vector3Int from, Vector3Int to) in rooms) FillWith(world, from, to, Blocks.Air);
+            return world;
+        }
+
+        static void FillWith(VoxelWorld world, Vector3Int from, Vector3Int to, ushort id)
+        {
+            for (int y = from.y; y <= to.y; y++)
+            for (int z = from.z; z <= to.z; z++)
+            for (int x = from.x; x <= to.x; x++)
+                world.SetBlock(new Vector3Int(x, y, z), id);
+        }
+
+        /// <summary>Lets water flow until it is at rest. Returns how many seconds that took.</summary>
+        static float Settle(VoxelWorld world, float most = 600f)
+        {
+            float time = 0f;
+            for (; world.Water.IsMoving && time < most; time += 0.1f) world.Water.Tick(0.1f);
+            Assert.IsFalse(world.Water.IsMoving, $"still moving after {most} seconds");
+            // Lets the light catch up.
+            for (int i = 0; i < 200; i++) world.Water.Tick(0.1f);
+            return time;
+        }
+
+        /// <summary>All the water from one corner to another, in blocks.</summary>
+        static float WaterIn(VoxelWorld world, Vector3Int from, Vector3Int to)
+        {
+            int sum = 0;
+            for (int y = from.y; y <= to.y; y++)
+            for (int z = from.z; z <= to.z; z++)
+            for (int x = from.x; x <= to.x; x++)
+                sum += world.Water.AmountAt(new Vector3Int(x, y, z));
+            return sum / (float)Water.Full;
+        }
+
+        /// <summary>How high the water stands in a column, counted from the lowest place given.</summary>
+        static float LevelAt(VoxelWorld world, Vector3Int p)
+        {
+            while (world.Water.AmountAt(p) == Water.Full) p.y++;
+            return p.y + world.Water.AmountAt(p) / (float)Water.Full;
+        }
+
+        static Vector3Int At(int x, int y, int z) => new Vector3Int(x, y, z);
+
         [Test]
         public void Water_RunsIntoWhatIsDugNextToIt()
         {
             VoxelWorld world = PoolWorld();
-            world.SetBlock(new Vector3Int(8, 6, 4), Blocks.Air);
-            Assert.AreEqual(Blocks.Air, world.GetBlock(new Vector3Int(8, 6, 4)), "below the edge, so nothing touches it");
-            world.SetBlock(new Vector3Int(8, 7, 4), Blocks.Air);
-            Assert.IsTrue(world.IsWater(new Vector3Int(8, 7, 4)));
-            Assert.IsTrue(world.IsWater(new Vector3Int(8, 6, 4)), "it also runs down");
-            world.SetBlock(new Vector3Int(4, 10, 4), Blocks.Stone);
-            world.SetBlock(new Vector3Int(4, 10, 4), Blocks.Air);
-            Assert.AreEqual(Blocks.Air, world.GetBlock(new Vector3Int(4, 10, 4)), "water doesn't climb");
+            float before = WaterIn(world, At(0, 0, 0), At(15, 15, 15));
+            world.SetBlock(At(8, 6, 4), Blocks.Air);
+            Settle(world);
+            Assert.AreEqual(Blocks.Air, world.GetBlock(At(8, 6, 4)), "below the edge, so nothing touches it");
+            Assert.IsFalse(world.Water.RunsInto(At(8, 6, 4)));
+            Assert.IsTrue(world.Water.RunsInto(At(8, 7, 4)));
+            world.SetBlock(At(8, 7, 4), Blocks.Air);
+            Settle(world);
+            Assert.AreEqual(1f, WaterIn(world, At(8, 6, 4), At(8, 6, 4)), "it runs down and fills that first");
+            Assert.AreEqual(1f, WaterIn(world, At(8, 7, 4), At(8, 7, 4)));
+            Assert.AreEqual(before, WaterIn(world, At(0, 0, 0), At(15, 15, 15)), 0.001f, "nothing is made or lost");
+            Assert.AreEqual(9.875f - 2f / 36f, LevelAt(world, At(5, 7, 5)), 0.01f, "the pool is that much lower");
 
-            var wall = new Vector3Int(8, 8, 5);
+            world.SetBlock(At(4, 10, 4), Blocks.Stone);
+            world.SetBlock(At(4, 10, 4), Blocks.Air);
+            Settle(world);
+            Assert.AreEqual(Blocks.Air, world.GetBlock(At(4, 10, 4)), "water doesn't climb");
+
+            Vector3Int wall = At(8, 8, 5);
             world.RemoveCube(wall * CarvedBlock.Size, CarvedBlock.Size);
+            Settle(world);
             Assert.IsTrue(world.IsWater(wall), "chiselling a block away counts too");
+        }
+
+        [Test]
+        public void Water_ABigLakeDropsLessThanAPond()
+        {
+            // The same empty room of 5 by 5, and 3 deep, next to a pond of 5 by 5 and a lake of 40 by 40.
+            float Drop(int size)
+            {
+                VoxelWorld world = Rooms((At(0, 5, 0), At(size - 1, 12, size - 1)), (At(size + 1, 5, 0), At(size + 5, 12, 4)));
+                FillWith(world, At(0, 5, 0), At(size - 1, 7, size - 1), Blocks.Water);
+                Settle(world);
+                float before = WaterIn(world, At(0, 0, 0), At(size + 6, 20, size)), level = LevelAt(world, At(0, 5, 0));
+                world.SetBlock(At(size, 5, 2), Blocks.Air);
+                Settle(world);
+                Assert.AreEqual(before, WaterIn(world, At(0, 0, 0), At(size + 6, 20, size)), 0.001f);
+                Assert.AreEqual(LevelAt(world, At(0, 5, 0)), LevelAt(world, At(size + 5, 5, 4)), 0.01f, "both sides end up level");
+                return level - LevelAt(world, At(0, 5, 0));
+            }
+            Assert.AreEqual(2.875f * 26f / 51f, Drop(5), 0.05f, "a pond shares half of what it has");
+            Assert.AreEqual(2.875f * 26f / 1626f, Drop(40), 0.01f, "a lake hardly notices");
+        }
+
+        [Test]
+        public void Water_AHugeLakeEndsUpLevelEverywhere()
+        {
+            VoxelWorld world = Rooms((At(0, 5, 0), At(119, 9, 89)), (At(121, 2, 0), At(140, 9, 89)));
+            FillWith(world, At(0, 5, 0), At(119, 7, 89), Blocks.Water);
+            Settle(world);
+            float before = WaterIn(world, At(0, 0, 0), At(140, 20, 89));
+            FillWith(world, At(120, 5, 0), At(120, 7, 9), Blocks.Air);
+            Settle(world);
+            Assert.AreEqual(before, WaterIn(world, At(0, 0, 0), At(140, 20, 89)), 0.01f);
+            float level = LevelAt(world, At(118, 5, 2));
+            Assert.Less(level, 7.1f);
+            foreach (Vector3Int place in new[] { At(0, 5, 0), At(0, 5, 89), At(118, 5, 89), At(140, 2, 89) })
+                Assert.AreEqual(level, LevelAt(world, place), 0.06f, $"{place}");
+        }
+
+        [Test]
+        public void Water_StopsAtTheEdgeOfTheHole()
+        {
+            // A lake four deep, opened at its top layer only, next to a pit that is far too big for what runs out.
+            VoxelWorld world = Rooms((At(0, 8, 0), At(9, 12, 9)), (At(11, 2, 0), At(30, 12, 19)));
+            FillWith(world, At(0, 8, 0), At(9, 11, 9), Blocks.Water);
+            world.SetBlock(At(10, 11, 5), Blocks.Air);
+            Settle(world);
+            Assert.AreEqual(11f, LevelAt(world, At(0, 8, 0)), 0.06f, "down to the sill, but no further");
+            Assert.AreEqual(0f, WaterIn(world, At(11, 3, 0), At(30, 12, 19)), "nothing stays in the air");
+        }
+
+        [Test]
+        public void Water_RisesOnTheOtherSideOfATunnel()
+        {
+            VoxelWorld world = Rooms((At(0, 5, 0), At(9, 15, 9)), (At(10, 5, 4), At(14, 5, 4)), (At(15, 5, 4), At(15, 15, 4)));
+            world.SetBlock(At(12, 5, 4), Blocks.Stone);
+            FillWith(world, At(0, 5, 0), At(9, 12, 9), Blocks.Water);
+            Settle(world);
+            world.SetBlock(At(12, 5, 4), Blocks.Air);
+            Settle(world);
+            Assert.AreEqual(LevelAt(world, At(0, 5, 0)), LevelAt(world, At(15, 5, 4)), 0.01f);
+            Assert.Greater(LevelAt(world, At(15, 5, 4)), 12.5f);
+        }
+
+        [Test]
+        public void Water_FallsThroughAHoleInTheGround()
+        {
+            VoxelWorld world = Rooms((At(0, 12, 0), At(9, 16, 9)), (At(0, 2, 0), At(9, 8, 9)));
+            FillWith(world, At(0, 12, 0), At(9, 13, 9), Blocks.Water);
+            float before = WaterIn(world, At(0, 0, 0), At(9, 20, 9));
+            FillWith(world, At(4, 9, 4), At(4, 11, 4), Blocks.Air);
+            world.Water.Tick(0.1f);
+            world.Water.Tick(0.1f);
+            Assert.Greater(WaterIn(world, At(4, 2, 4), At(4, 11, 4)), 0.5f, "on its way down");
+            Assert.AreEqual(before, WaterIn(world, At(0, 0, 0), At(9, 20, 9)), 0.001f);
+            Settle(world);
+            Assert.AreEqual(before, WaterIn(world, At(0, 2, 0), At(9, 8, 9)), 8f, "nearly all of it is below. The last film dries up.");
+            Assert.AreEqual(0f, WaterIn(world, At(0, 9, 0), At(9, 20, 9)));
+        }
+
+        [Test]
+        public void Water_ThinPuddlesDryUp()
+        {
+            VoxelWorld world = Rooms((At(0, 5, 0), At(30, 9, 30)));
+            world.SetBlock(At(15, 5, 15), Blocks.Water);
+            for (int i = 0; i < 20; i++) world.Water.Tick(0.1f);
+            Assert.Greater(WaterIn(world, At(0, 5, 0), At(30, 5, 30)), 0.3f);
+            Assert.Less(WaterIn(world, At(15, 5, 15), At(15, 5, 15)), 0.3f, "it ran apart");
+            Assert.Less(Settle(world), 30f);
+            Assert.AreEqual(0f, WaterIn(world, At(0, 5, 0), At(30, 5, 30)));
+        }
+
+        [Test]
+        public void Water_ComesToRestAfterAnyDigging()
+        {
+            // Stone full of holes with lakes on top, and someone who digs and builds all over it while the water runs.
+            var random = new System.Random(4);
+            VoxelWorld world = Rooms((At(0, 16, 0), At(31, 20, 31)));
+            for (int i = 0; i < 2500; i++) world.SetBlock(At(random.Next(32), random.Next(2, 16), random.Next(32)), Blocks.Air);
+            FillWith(world, At(0, 16, 0), At(31, 17, 31), Blocks.Water);
+            for (int i = 0; i < 1500; i++)
+            {
+                world.SetBlock(At(random.Next(32), random.Next(2, 19), random.Next(32)), i % 3 == 0 ? Blocks.Stone : Blocks.Air);
+                if (i % 5 == 0) world.Water.Tick(0.1f);
+            }
+            float before = WaterIn(world, At(0, 0, 0), At(31, 30, 31));
+            Settle(world);
+            float after = WaterIn(world, At(0, 0, 0), At(31, 30, 31));
+            Assert.LessOrEqual(after, before + 0.001f);
+            Assert.Greater(after, before * 0.9f, "only puddles are gone");
+            for (int y = 1; y < 30; y++)
+            for (int z = 0; z < 32; z++)
+            for (int x = 0; x < 32; x++)
+                if (world.IsWater(At(x, y, z)))
+                    Assert.IsTrue(world.IsSolid(x, y - 1, z) || world.Water.AmountAt(At(x, y - 1, z)) == Water.Full, $"{x},{y},{z} hangs in the air");
+        }
+
+        [Test]
+        public void Water_MakesRoomForBlocks()
+        {
+            VoxelWorld world = PoolWorld();
+            float before = WaterIn(world, At(0, 0, 0), At(15, 15, 15)), level = LevelAt(world, At(2, 7, 2));
+            world.SetBlock(At(4, 7, 4), Blocks.Stone);
+            Settle(world);
+            Assert.AreEqual(before, WaterIn(world, At(0, 0, 0), At(15, 15, 15)), 0.001f);
+            Assert.AreEqual(level + 1f / 36f, LevelAt(world, At(2, 7, 2)), 0.01f, "it rises by what was pushed away");
+            world.SetBlock(At(4, 7, 4), Blocks.Air);
+            Settle(world);
+            Assert.AreEqual(level, LevelAt(world, At(2, 7, 2)), 0.01f);
+        }
+
+        [Test]
+        public void Water_WashesTorchesAwayAndTurnsLavaToStone()
+        {
+            VoxelWorld world = Rooms((At(0, 5, 0), At(4, 9, 4)), (At(6, 5, 0), At(9, 9, 4)));
+            FillWith(world, At(0, 5, 0), At(4, 8, 4), Blocks.Water);
+            world.SetBlock(At(8, 5, 2), Blocks.Torch);
+            world.SetBlock(At(9, 4, 4), Blocks.Lava);
+            world.SetBlock(At(5, 5, 2), Blocks.Air);
+            Settle(world);
+            Assert.IsTrue(world.IsWater(At(8, 5, 2)));
+            Assert.AreEqual(1, world.Drops.All.Count);
+            Assert.AreEqual(Blocks.Torch, world.Drops.All[0].Stack.Id);
+            Assert.AreEqual(Blocks.Stone, world.GetBlock(At(9, 5, 4)), "on top of the lava");
+            Assert.AreEqual(Blocks.Lava, world.GetBlock(At(9, 4, 4)));
+        }
+
+        [Test]
+        public void Water_IsSavedWhileItFlows()
+        {
+            VoxelWorld world = Rooms((At(0, 5, 0), At(4, 9, 4)), (At(6, 2, 0), At(9, 9, 4)));
+            FillWith(world, At(0, 5, 0), At(4, 8, 4), Blocks.Water);
+            world.SetBlock(At(5, 6, 2), Blocks.Air);
+            for (int i = 0; i < 12; i++) world.Water.Tick(0.1f);
+            Assert.IsTrue(world.Water.IsMoving);
+            float before = WaterIn(world, At(0, 0, 0), At(15, 20, 15));
+
+            var looks = new BlockLooks();
+            var file = new MemoryStream();
+            ChunkCodec.Write(file, world.GetChunk(Vector2Int.zero), looks);
+            file.Position = 0;
+            var loaded = new VoxelWorld((chunk, coord) =>
+            {
+                if (coord == Vector2Int.zero) ChunkCodec.Read(file, chunk, looks);
+            });
+            loaded.GetChunk(Vector2Int.zero);
+            for (int y = 0; y < 21; y++)
+            for (int z = 0; z < 16; z++)
+            for (int x = 0; x < 16; x++)
+                Assert.AreEqual(world.Water.AmountAt(At(x, y, z)), loaded.Water.AmountAt(At(x, y, z)));
+            Assert.IsTrue(loaded.Water.IsMoving, "and it goes on from there");
+            Settle(loaded);
+            Settle(world);
+            Assert.AreEqual(before, WaterIn(loaded, At(0, 0, 0), At(15, 20, 15)), 0.001f);
+            Assert.AreEqual(LevelAt(world, At(0, 5, 0)), LevelAt(loaded, At(0, 5, 0)), 0.01f);
+        }
+
+        [Test]
+        public void Water_FromOldSavesStartsToFlowAcrossChunks()
+        {
+            // Saves from before water could flow have no amounts, and lakes that stand open.
+            var world = new VoxelWorld((chunk, coord) =>
+            {
+                for (int y = 0; y < 8; y++)
+                for (int z = 0; z < Chunk.Size; z++)
+                for (int x = 0; x < Chunk.Size; x++)
+                    chunk[x, y, z] = y < 4 || z == 0 || z == Chunk.Mask || coord.x < 0 || coord.x > 1 ? Blocks.Stone : coord.x == 0 ? Blocks.Water : Blocks.Air;
+            });
+            world.GetChunk(Vector2Int.zero);
+            Assert.IsFalse(world.Water.IsMoving, "there is nothing next to it yet");
+            foreach (int x in new[] { -1, 1, 2 }) world.GetChunk(new Vector2Int(x, 0));
+            Assert.IsTrue(world.Water.IsMoving);
+            Settle(world);
+            Assert.AreEqual(4f + 3.875f / 2f, LevelAt(world, At(0, 4, 5)), 0.01f);
+            Assert.AreEqual(4f + 3.875f / 2f, LevelAt(world, At(31, 4, 5)), 0.01f);
+        }
+
+        [Test]
+        public void Water_LightFollowsIt()
+        {
+            VoxelWorld world = Rooms((At(0, 5, 0), At(9, 20, 9)), (At(11, 5, 0), At(20, 20, 9)));
+            FillWith(world, At(0, 5, 0), At(9, 14, 9), Blocks.Water);
+            world.Light.Prepare(Vector2Int.zero);
+            world.Light.Prepare(Vector2Int.right);
+            FillWith(world, At(10, 5, 3), At(10, 9, 5), Blocks.Air);
+            Settle(world);
+            var fresh = new Lighting(world);
+            fresh.Prepare(Vector2Int.zero);
+            fresh.Prepare(Vector2Int.right);
+            for (int y = 0; y < 24; y++)
+            for (int z = 0; z < 16; z++)
+            for (int x = 0; x < 32; x++)
+                Assert.AreEqual(fresh.At(At(x, y, z)), world.Light.At(At(x, y, z)), $"{x},{y},{z}");
+        }
+
+        [Test]
+        public void Water_LakesInNewLandStayAtRest()
+        {
+            var world = new VoxelWorld(new Landscape(3).Generate);
+            for (int z = -6; z <= 6; z++)
+            for (int x = -6; x <= 6; x++) world.GetChunk(new Vector2Int(x, z));
+            Assert.IsFalse(world.Water.IsMoving);
         }
 
         [Test]

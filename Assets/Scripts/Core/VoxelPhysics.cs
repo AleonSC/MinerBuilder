@@ -212,7 +212,7 @@ namespace MinerBuilder
         {
             Vector3Int cell = Vector3Int.FloorToInt(box.center);
             for (cell.y = Mathf.FloorToInt(box.max.y); cell.y >= Mathf.FloorToInt(box.min.y); cell.y--)
-                if (world.GetBlock(cell) == liquid) return Mathf.Clamp(TopOf(world, cell, liquid) - box.min.y, 0f, box.size.y);
+                if (world.GetBlock(cell) == liquid) return Mathf.Clamp(cell.y + world.LiquidHeight(cell) - box.min.y, 0f, box.size.y);
             return 0f;
         }
 
@@ -222,12 +222,8 @@ namespace MinerBuilder
         public static ushort LiquidAt(VoxelWorld world, Vector3 point)
         {
             Vector3Int cell = Vector3Int.FloorToInt(point);
-            return world.IsLiquid(cell) && point.y < TopOf(world, cell, world.GetBlock(cell)) ? world.GetBlock(cell) : Blocks.Air;
+            return point.y < cell.y + world.LiquidHeight(cell) ? world.GetBlock(cell) : Blocks.Air;
         }
-
-        /// <summary>Y of the top of the water or lava in a block that has some. Only the surface is lower than a full block.</summary>
-        static float TopOf(VoxelWorld world, Vector3Int cell, ushort liquid) =>
-            cell.y + (world.GetBlock(cell + Vector3Int.up) == liquid ? 1f : ChunkMesher.WaterHeight);
 
         /// <summary>The voxels of one block that lie between two points.</summary>
         static void VoxelRange(Vector3 min, Vector3 max, Vector3Int block, out Vector3Int first, out Vector3Int last)
