@@ -31,7 +31,7 @@ namespace MinerBuilder
         GameObject panel, picker;
         LookEditor editor;
         UnityEngine.UI.Text title, lookName, pageLabel, message, allLabel, lastLabel;
-        UnityEngine.UI.Button thisButton;
+        UnityEngine.UI.Button thisButton, nextButton;
         BlockIcon preview;
 
         ushort block = Blocks.Grass;
@@ -238,7 +238,8 @@ namespace MinerBuilder
             thisButton = Ui.AddTextButton("Just this block", root, new Vector2(400f, -105f), size, Ui.Control, ApplyToTarget)
                 .GetComponentInParent<UnityEngine.UI.Button>();
             allLabel = Ui.AddTextButton("All of this kind", root, new Vector2(400f, -161f), size, Ui.Control, ApplyToKind);
-            Ui.AddTextButton("Ones I place next", root, new Vector2(400f, -217f), size, Ui.Control, ApplyToPlaced);
+            nextButton = Ui.AddTextButton("Ones I place next", root, new Vector2(400f, -217f), size, Ui.Control, ApplyToPlaced)
+                .GetComponentInParent<UnityEngine.UI.Button>();
             lastLabel = Ui.AddTextButton("Every kind of block", root, new Vector2(400f, -273f), size, Ui.Control, ApplyStyleOrEdit);
             Ui.AddTextButton("Draw my own from this", root, new Vector2(400f, -350f), new Vector2(350f, 60f), Ui.Accent, DrawNew);
 
@@ -275,6 +276,7 @@ namespace MinerBuilder
             allLabel.text = $"All {kind}";
             lastLabel.text = Selected.Custom ? "Edit this look" : "Every kind of block";
             thisButton.interactable = hasTarget && target.Id == block;
+            nextButton.interactable = !Blocks.Get(block).IsPlant;
             pageLabel.text = $"{page + 1} of {(looks.Count - 1) / PageSize + 1}";
             preview.Show(worldView.Atlas, block, Selected);
 

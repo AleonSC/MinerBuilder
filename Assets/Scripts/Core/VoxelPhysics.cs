@@ -25,8 +25,8 @@ namespace MinerBuilder
         // Vertical first, so stepping off an edge or landing settles before sideways movement.
         static readonly int[] MoveOrder = { 1, 0, 2 };
 
-        /// <summary>Steps cell by cell along the ray to the first solid block.</summary>
-        public static bool Raycast(VoxelWorld world, Vector3 origin, Vector3 direction, float maxDistance, out VoxelHit hit)
+        /// <summary>Steps cell by cell along the ray to the first solid block. Goes through plants unless asked not to.</summary>
+        public static bool Raycast(VoxelWorld world, Vector3 origin, Vector3 direction, float maxDistance, out VoxelHit hit, bool hitPlants = false)
         {
             direction = direction.normalized;
             Vector3Int cell = Vector3Int.FloorToInt(origin);
@@ -46,7 +46,7 @@ namespace MinerBuilder
             while (distance <= maxDistance)
             {
                 BlockType block = Blocks.Get(world.GetBlock(cell));
-                if (block.Solid || block.IsTorch)
+                if (block.Solid || block.IsTorch || hitPlants && block.IsPlant)
                 {
                     hit = new VoxelHit { Block = cell, Normal = normal, Distance = distance };
                     if (HitVoxel(world, origin, direction, ref hit)) return hit.Distance <= maxDistance;

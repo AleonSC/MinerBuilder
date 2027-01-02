@@ -115,7 +115,8 @@ namespace MinerBuilder
             Keyboard keyboard = Keyboard.current;
             bool active = player.HasControl && mouse != null && keyboard != null;
             hit = default;
-            aiming = active && VoxelPhysics.Raycast(worldView.World, head.position, head.forward, reach, out hit);
+            // Bits go to where plants are, and a chisel can't cut them.
+            aiming = active && VoxelPhysics.Raycast(worldView.World, head.position, head.forward, reach, out hit, hitPlants: !(Chiselling || PlacingBits));
             // A monster is in the way of the block behind it.
             foe = active && dragButton == null ? monsterView.Monsters.Find(head.position, head.forward, aiming ? Mathf.Min(hit.Distance, HitReach) : HitReach) : null;
             aiming &= foe == null;
@@ -245,7 +246,7 @@ namespace MinerBuilder
             }
             Sounds.PlayAt($"{Blocks.Get(broken.Id).Sound}_break", broken.Block + Vector3.one * 0.5f);
             if (worldView.World.Water.RunsInto(broken.Block)) Sounds.PlayAt("water_swim", broken.Block + Vector3.one * 0.5f, 0.6f, 0.9f);
-            Wear();
+            if (!Blocks.Get(broken.Id).IsPlant) Wear();
             BlockBroken?.Invoke(broken);
         }
 
@@ -315,7 +316,7 @@ namespace MinerBuilder
                 Hint = worldView.World.PullsFrom(hit.Block, end) ? "Takes items out   Right click to put them in instead"
                     : "Puts items in   Right click to take them out instead";
             else if (Blocks.Get(hit.Id).IsSorter) Hint = DescribeFilter(worldView.World.GetPipe(hit.Block).Filter);
-            else if (Blocks.Get(hit.Id).Mineable && !Blocks.Get(hit.Id).DropsFor(Held))
+            else if (Blocks.Get(hit.Id).Mineable && !Blocks.Get(hit.Id).IsPlant && !Blocks.Get(hit.Id).DropsFor(Held))
                 Hint = $"Drops nothing without {DescribeTool(Blocks.Get(hit.Id))}";
         }
 
@@ -352,7 +353,8 @@ namespace MinerBuilder
         void Place()
         {
             ItemStack held = Inventory[SelectedSlot];
-            Vector3Int spot = hit.Block + hit.Normal;
+            // A block takes the place of a plant.
+            Vector3Int spot = Blocks.Get(hit.Id).IsPlant ? hit.Block : hit.Block + hit.Normal;
             if (held.Count == 0 || Blocks.Get(held.Id).IsItem || !Blocks.Get(worldView.World.GetBlock(spot)).IsOpen) return;
             BlockType block = Blocks.Get(held.Id);
             if (block.Solid && VoxelPhysics.Overlaps(player.Body, spot, 1f)) return;

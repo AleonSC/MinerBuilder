@@ -12,12 +12,15 @@ namespace MinerBuilder
     {
         // Version 1 counted items in whole blocks instead of voxels. Version 3 added what lies on the ground.
         // Version 4 moved everything up when worlds got taller. Version 5 added the biomes
-        // and version 6 which kind of land it is. Version 7 added the player's health.
-        const byte Version = 7;
+        // and version 6 which kind of land it is. Version 7 added the player's health
+        // and version 8 the age of the world.
+        const byte Version = 8;
 
         public int Seed;
         /// <summary>What makes the untouched parts. See <see cref="LandGenerator.Create"/>.</summary>
         public byte Land = LandGenerator.Latest;
+        /// <summary>How many seconds it has been played. See <see cref="Growth"/>.</summary>
+        public double Age;
         /// <summary>What the world is made of, unless its land has regions. Biomes added to the game later stay out, so its land never changes.</summary>
         public IReadOnlyList<Biome> Biomes = Biome.All;
         /// <summary>False until the player has been in the world.</summary>
@@ -63,6 +66,7 @@ namespace MinerBuilder
             foreach (Biome biome in Biomes) writer.Write(biome.Name);
             writer.Write(Land);
             writer.Write((byte)Health);
+            writer.Write(Age);
         }
 
         public static WorldState Read(BinaryReader reader, BlockLooks looks)
@@ -131,6 +135,7 @@ namespace MinerBuilder
             state.Biomes = biomes;
             state.Land = version < 6 ? LandGenerator.Biomes : reader.ReadByte();
             if (version >= 7) state.Health = reader.ReadByte();
+            if (version >= 8) state.Age = reader.ReadDouble();
             return state;
         }
 

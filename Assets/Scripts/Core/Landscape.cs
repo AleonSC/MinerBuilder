@@ -85,6 +85,8 @@ namespace MinerBuilder
         // Both null if the ground is solid.
         readonly Caves caves;
         readonly Mineshafts mines;
+        // Null if the land starts without tall grass.
+        readonly GrassPatches grass;
         readonly Region[] order = { Region.Meadow, Region.Blossom, Region.Autumn, Region.Peaks, Region.Canyon };
         readonly Column[] map = new Column[MapSize * MapSize];
         readonly List<Tree> trees = new List<Tree>();
@@ -102,6 +104,7 @@ namespace MinerBuilder
                 caves = new Caves(seed);
                 mines = new Mineshafts(seed, land >= SprawlingMines, GroundAt);
             }
+            if (land >= TallGrass) grass = new GrassPatches(seed);
             // The meadow stays first, so that is where the player starts.
             for (int i = RegionCount - 1; i > 1; i--)
             {
@@ -140,6 +143,7 @@ namespace MinerBuilder
                 FillColumn(chunk, x, z, originX + x, originZ + z);
             mines?.Build(chunk, originX, originZ);
             foreach (Tree tree in trees) PlaceTree(chunk, tree);
+            grass?.Plant(chunk, coord);
         }
 
         // Ground

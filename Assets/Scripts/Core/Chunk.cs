@@ -25,12 +25,20 @@ namespace MinerBuilder
         readonly Dictionary<int, Inventory> containers = new Dictionary<int, Inventory>();
         readonly Dictionary<int, Machine> machines = new Dictionary<int, Machine>();
         readonly Dictionary<int, Pipe> pipes = new Dictionary<int, Pipe>();
+        // How far each plant has grown.
+        readonly Dictionary<int, byte> plants = new Dictionary<int, byte>();
 
         /// <summary>Raised when the items in any container change.</summary>
         public event Action ContentsChanged;
 
         /// <summary>How many blocks have water in them.</summary>
         public int WaterCount { get; private set; }
+
+        /// <summary>The age of the world up to which plants have grown here. See <see cref="Growth"/>.</summary>
+        public double GrownUntil { get; internal set; }
+
+        /// <summary>The stage of each plant, by its place counted through: x first, then z, then y.</summary>
+        public IReadOnlyDictionary<int, byte> Plants => plants;
 
         /// <summary>Everything from this y up is air.</summary>
         public int Layers => blocks.Length / Layer;
@@ -62,6 +70,8 @@ namespace MinerBuilder
                     containers.Remove(index);
                     machines.Remove(index);
                     pipes.Remove(index);
+                    if (Blocks.Get(blocks[index]).IsPlant) plants.Remove(index);
+                    if (Blocks.Get(value).IsPlant) plants[index] = 1;
                 }
                 if (Blocks.Get(blocks[index]).Opaque) opaque[y]--;
                 if (Blocks.Get(value).Opaque) opaque[y]++;
@@ -91,6 +101,16 @@ namespace MinerBuilder
             ushort id = amount > 0 ? Blocks.Water : Blocks.Air;
             if (this[x, y, z] != id) this[x, y, z] = id;
             if (amount > 0) water[Index(x, y, z)] = (byte)amount;
+        }
+
+        /// <summary>How far the plant at a place has grown, from 1 to <see cref="Growth.Stages"/>, or 0 if there is none.</summary>
+        public int GetStage(int x, int y, int z) => plants.TryGetValue(Index(x, y, z), out byte stage) ? stage : 0;
+
+        /// <summary>Puts a plant at a place, or changes how far the one that is there has grown.</summary>
+        internal void SetPlant(int x, int y, int z, ushort id, int stage)
+        {
+            if (this[x, y, z] != id) this[x, y, z] = id;
+            plants[Index(x, y, z)] = (byte)stage;
         }
 
         /// <summary>Gives water that came without an amount as much as it has in a lake at rest.</summary>
@@ -186,7 +206,7 @@ namespace MinerBuilder
                     into.Add((corner + Local(pipe.Key), pipe.Value));
         }
 
-        static Vector3Int Local(int index) => new Vector3Int(index & Mask, index >> (Bits * 2), (index >> Bits) & Mask);
+        internal static Vector3Int Local(int index) => new Vector3Int(index & Mask, index >> (Bits * 2), (index >> Bits) & Mask);
         static int Index(int x, int y, int z) => (y << (Bits * 2)) | (z << Bits) | x;
     }
 }

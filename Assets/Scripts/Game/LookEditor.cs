@@ -138,7 +138,8 @@ namespace MinerBuilder
 
         void SetColor(Color32 value)
         {
-            value.a = 255;
+            // Picking up a see-through pixel of a plant makes it an eraser.
+            value.a = value.a < 128 ? (byte)0 : (byte)255;
             color = value;
             colorBox.color = value;
             Color.RGBToHSV(value, out float h, out float s, out float v);

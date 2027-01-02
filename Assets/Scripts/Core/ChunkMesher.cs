@@ -178,6 +178,61 @@ namespace MinerBuilder
             }
         }
 
+        /// <summary>
+        /// Fills a mesh with only the plants of a chunk: two crossed pictures each, to be seen from both sides. Quick
+        /// enough to do each time something grows.
+        /// </summary>
+        public static void BuildPlants(VoxelWorld world, BlockLooks looks, Vector2Int coord, MeshData mesh)
+        {
+            mesh.Clear();
+            Chunk chunk = world.GetChunk(coord);
+            if (chunk.Plants.Count == 0) return;
+            world.Light.Prepare(coord);
+            var corner = new Vector3Int(coord.x * Chunk.Size, 0, coord.y * Chunk.Size);
+            foreach (KeyValuePair<int, byte> plant in chunk.Plants)
+            {
+                Vector3Int place = Chunk.Local(plant.Key);
+                BlockLook look = looks.Resolve(chunk.At(plant.Key), chunk.GetLook(place.x, place.y, place.z));
+                AddPlant(mesh, world.Light, corner + place, place, PlantShapes.Height(plant.Value), look.Side);
+            }
+        }
+
+        /// <param name="height">How many rows of the picture stick out of the ground, counted from the top.</param>
+        static void AddPlant(MeshData mesh, Lighting lighting, Vector3Int block, Vector3 offset, int height, int tile)
+        {
+            // Lit like the ground it stands on, or it would stick out.
+            lighting.Corners(block, UpOf(0), RightOf(0), light);
+            float size = height / (float)CarvedBlock.Size;
+            Rect uv = UvRect(tile, 0f, 1f - size, 1f, size);
+
+            // Moved a little and mirrored by chance, so a field doesn't show its rows.
+            int roll = unchecked((int)((uint)(block.x * 73856093 ^ block.z * 19349663) * 2654435761u >> 16));
+            const float reach = 0.4f, sway = 0.1f;
+            Vector3 middle = offset + new Vector3(0.5f + ((roll & 7) / 3.5f - 1f) * sway, 0f, 0.5f + ((roll >> 3 & 7) / 3.5f - 1f) * sway);
+            for (int i = 0; i < 2; i++)
+            {
+                var side = new Vector3(reach, 0f, i == 0 ? reach : -reach);
+                bool mirrored = (roll >> (6 + i) & 1) != 0;
+                float left = mirrored ? uv.xMax : uv.xMin, right = mirrored ? uv.xMin : uv.xMax;
+                // Corner 0 of the ground is at low x and z and corner 2 is opposite. 1 and 3 lie on the other diagonal.
+                Color32 near = light[i == 0 ? 0 : 1], far = light[i == 0 ? 2 : 3];
+                int first = mesh.Vertices.Count;
+                AddCorner(mesh, middle - side, new Vector2(left, uv.yMin), near);
+                AddCorner(mesh, middle - side + Vector3.up * size, new Vector2(left, uv.yMax), near);
+                AddCorner(mesh, middle + side + Vector3.up * size, new Vector2(right, uv.yMax), far);
+                AddCorner(mesh, middle + side, new Vector2(right, uv.yMin), far);
+                AddTriangles(mesh, first);
+            }
+        }
+
+        static void AddCorner(MeshData mesh, Vector3 position, Vector2 uv, Color32 color)
+        {
+            mesh.Vertices.Add(position);
+            mesh.Normals.Add(Vector3.up);
+            mesh.Uvs.Add(uv);
+            mesh.Colors.Add(color);
+        }
+
         /// <summary>Adds the sides of a block of water or lava that don't touch more of it or a wall.</summary>
         static void AddLiquid(MeshData mesh, VoxelWorld world, ushort id, Vector3Int block, Vector3 offset, BlockLook look)
         {
@@ -378,6 +433,11 @@ namespace MinerBuilder
             mesh.Uvs.Add(new Vector2(uv.xMax, uv.yMax));
             mesh.Uvs.Add(new Vector2(uv.xMax, uv.yMin));
 
+            AddTriangles(mesh, first);
+        }
+
+        static void AddTriangles(MeshData mesh, int first)
+        {
             mesh.Triangles.Add(first);
             mesh.Triangles.Add(first + 1);
             mesh.Triangles.Add(first + 2);
