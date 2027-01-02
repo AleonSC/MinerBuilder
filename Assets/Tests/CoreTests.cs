@@ -194,6 +194,35 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
+        public void PlaceInfo_TellsWhereThePlayerIs()
+        {
+            VoxelWorld world = FlatWorld();
+            var land = new Landscape(1);
+            var feet = new Vector3(-0.5f, 10.001f, 17.25f);
+            StringAssert.Contains("Light: not known yet", PlaceInfo.Describe(world, land, feet, 0f, null));
+
+            world.SetBlock(new Vector3Int(-1, 10, 19), Blocks.Torch);
+            world.Light.Prepare(new Vector2Int(-1, 1));
+            var hit = new VoxelHit { Block = new Vector3Int(-1, 9, 18), Id = Blocks.Stone };
+            CollectionAssert.AreEqual(new[]
+            {
+                "Position: -0.50, 10.00, 17.25",
+                "Block: -1, 10, 17",
+                "Chunk: -1, 1",
+                "Facing: West (-X)",
+                "Biome: Meadow",
+                "Light: 15 (sky 15, blocks 12)",
+                "Looking at: Stone (-1, 9, 18)",
+            }, PlaceInfo.Describe(world, land, feet, 270f, hit).Split('\n'));
+            StringAssert.EndsWith("Looking at: nothing in reach", PlaceInfo.Describe(world, land, feet, 0f, null));
+
+            // The way it says is the way the player walks.
+            foreach ((float yaw, string way) in new[] { (0f, "+Z"), (-44f, "+Z"), (359f, "+Z"), (90f, "+X"), (180f, "-Z"), (-90f, "-X"), (630f, "-X") })
+                StringAssert.Contains(way, PlaceInfo.Facing(yaw), $"{yaw}");
+            Assert.AreEqual(Biome.WoodedHills.Name, LandGenerator.Create(LandGenerator.Biomes, 1, Biome.All).PlaceName(5, 5));
+        }
+
+        [Test]
         public void Landscape_WaterNeverStandsNextToAir()
         {
             var terrain = new Landscape(4);

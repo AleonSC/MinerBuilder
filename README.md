@@ -15,6 +15,7 @@ Open the folder in Unity Hub and press Play. The game starts in the main menu, w
 | Q | Throw one of what you hold |
 | R | Choose which bits you cut or place at once |
 | F | Change how blocks look |
+| F3 | Show or hide your position, biome, light level, the block you look at, FPS and the seed |
 | Esc | Pause and save |
 
 ## Getting started
