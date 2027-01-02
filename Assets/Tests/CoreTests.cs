@@ -67,7 +67,7 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
-        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(LandGenerator.Biomes, LandGenerator.Regions, LandGenerator.HollowRegions, LandGenerator.SprawlingMines)] byte land)
+        public void Terrain_IsTheSameForTheSameSeedInAnyOrder([Values(LandGenerator.Biomes, LandGenerator.Regions, LandGenerator.HollowRegions, LandGenerator.SprawlingMines, LandGenerator.TallGrass)] byte land)
         {
             var a = new VoxelWorld(LandGenerator.Create(land, 5, Biome.All).Generate);
             var b = new VoxelWorld(LandGenerator.Create(land, 5, Biome.All).Generate);
@@ -1292,7 +1292,7 @@ namespace MinerBuilder.Tests
 
                 var state = new WorldState
                 {
-                    Seed = -77, HasPlayer = true, Position = new Vector3(1.5f, 20f, -3f), Yaw = 90f, Pitch = -10f, Health = 13, SelectedSlot = 4,
+                    Seed = -77, HasPlayer = true, Position = new Vector3(1.5f, 20f, -3f), Yaw = 90f, Pitch = -10f, Health = 13, Age = 1234.5, SelectedSlot = 4,
                     Items = new[] { default, new ItemStack { Id = Blocks.IronOre, Voxels = 12 * CarvedBlock.Volume + 7 } },
                 };
                 state.PlacingLooks[Blocks.Sand] = BlockLooks.Fixed(5);
@@ -1307,6 +1307,7 @@ namespace MinerBuilder.Tests
                 Assert.AreEqual(90f, loaded.Yaw);
                 Assert.AreEqual(-10f, loaded.Pitch);
                 Assert.AreEqual(13, loaded.Health);
+                Assert.AreEqual(1234.5, loaded.Age);
                 Assert.AreEqual(4, loaded.SelectedSlot);
                 Assert.IsTrue(loaded.Items[0].IsEmpty);
                 Assert.AreEqual(Blocks.IronOre, loaded.Items[1].Id);
@@ -1367,7 +1368,7 @@ namespace MinerBuilder.Tests
             Assert.AreEqual(Vector3.up * TerrainGenerator.AddedDepth, loaded.Position);
 
             // The other kind was moved up and ended before the biomes.
-            int biomeBytes = 4 + 1 + 1 + gone.Name.Length + 1 + Biome.WoodedHills.Name.Length + 1;
+            int biomeBytes = 4 + 1 + 1 + gone.Name.Length + 1 + Biome.WoodedHills.Name.Length + 1 + 8;
             System.Array.Resize(ref saved, saved.Length - biomeBytes);
             loaded = WorldState.Read(new BinaryReader(new MemoryStream(saved)), looks);
             CollectionAssert.AreEqual(new[] { Biome.WoodedHills }, loaded.Biomes);
@@ -3385,6 +3386,206 @@ namespace MinerBuilder.Tests
             Assert.IsFalse(health.Take(1));
             health.Reset();
             Assert.AreEqual(Health.Most, health.Now);
+        }
+
+        /// <summary>Counts the plants in some chunks around the middle by their stage.</summary>
+        static int[] CountGrass(VoxelWorld world, int reach = 4)
+        {
+            var counts = new int[Growth.Stages + 1];
+            for (int z = -reach * Chunk.Size; z < reach * Chunk.Size; z++)
+            for (int x = -reach * Chunk.Size; x < reach * Chunk.Size; x++)
+            {
+                int stage = world.GetStage(At(x, world.SurfaceY(x, z), z));
+                if (stage > 0) counts[stage]++;
+            }
+            return counts;
+        }
+
+        static void AssertSameGrass(VoxelWorld a, VoxelWorld b, int reach = 2)
+        {
+            for (int z = -reach * Chunk.Size; z < reach * Chunk.Size; z++)
+            for (int x = -reach * Chunk.Size; x < reach * Chunk.Size; x++)
+            {
+                Vector3Int spot = At(x, a.SurfaceY(x, z), z);
+                Assert.AreEqual(a.GetBlock(spot), b.GetBlock(spot), $"{spot}");
+                Assert.AreEqual(a.GetStage(spot), b.GetStage(spot), $"{spot}");
+            }
+        }
+
+        /// <summary>Lets time pass until every chunk had a turn after it.</summary>
+        static void GrowFor(VoxelWorld world, float seconds)
+        {
+            for (float time = 0f; time < seconds; time += 5f) world.Growth.Tick(5f);
+        }
+
+        static Vector3Int FindGrass(VoxelWorld world, int leastStage)
+        {
+            for (int z = 0; z < 64; z++)
+            for (int x = 0; x < 64; x++)
+            {
+                Vector3Int spot = At(x, world.SurfaceY(x, z), z);
+                if (world.GetStage(spot) >= leastStage) return spot;
+            }
+            Assert.Fail("no grass");
+            return default;
+        }
+
+        [Test]
+        public void Grass_StartsInAnyStageAndGrowsIntoBiggerPatches()
+        {
+            var world = new VoxelWorld(new Landscape(3).Generate, 3);
+            int[] before = CountGrass(world);
+            for (int stage = 1; stage <= Growth.Stages; stage++) Assert.Greater(before[stage], 0, $"stage {stage}");
+            GrowFor(world, 600f);
+            int[] soon = CountGrass(world);
+            GrowFor(world, 9000f);
+            int[] late = CountGrass(world);
+            Assert.Greater(soon[4] + soon[5], before[4] + before[5], "they get taller");
+            Assert.Greater(late.Sum(), before.Sum() * 5 / 4, "and there are more of them");
+            Assert.Less(late.Sum(), 128 * 128 * 3 / 4, "but some ground always stays open");
+            for (int z = -64; z < 64; z++)
+            for (int x = -64; x < 64; x++)
+            {
+                Vector3Int spot = At(x, world.SurfaceY(x, z), z);
+                if (world.GetStage(spot) > 0) Assert.AreEqual(world.GetBlock(spot), GrassPatches.PlantOn(world.GetBlock(spot + Vector3Int.down)));
+            }
+            Assert.AreEqual(0, world.Unsaved.Count, "growing alone has to be worked out again, not saved");
+        }
+
+        [Test]
+        public void Grass_IsMissingOnlyFromOlderLandAtFirst()
+        {
+            var world = new VoxelWorld(new Landscape(3, LandGenerator.SprawlingMines).Generate, 3);
+            Assert.AreEqual(0, CountGrass(world).Sum());
+            GrowFor(world, 900f);
+            Assert.Greater(CountGrass(world).Sum(), 500);
+        }
+
+        [Test]
+        public void Grass_CatchesUpWithWhatItMissed()
+        {
+            var watched = new VoxelWorld(new Landscape(3).Generate, 3);
+            CountGrass(watched, 2);
+            GrowFor(watched, 3000f);
+            // Every chunk has to be at the same age to compare them.
+            double age = watched.Growth.Age;
+            var visited = new VoxelWorld(new Landscape(3).Generate, 3);
+            visited.Growth.Age = age;
+            var grass = new GrassPatches(3);
+            for (int z = -2; z < 2; z++)
+            for (int x = -2; x < 2; x++) grass.Grow(watched.GetChunk(new Vector2Int(x, z)), new Vector2Int(x, z), age);
+            AssertSameGrass(watched, visited);
+        }
+
+        [Test]
+        public void Grass_IsSavedAndGrowsOnFromThere()
+        {
+            var world = new VoxelWorld(new Landscape(3).Generate, 3);
+            CountGrass(world, 2);
+            GrowFor(world, 200f);
+            Vector3Int cut = FindGrass(world, 1);
+            world.SetBlock(cut, Blocks.Air);
+            Assert.AreEqual(0, world.GetStage(cut));
+
+            var looks = new BlockLooks();
+            VoxelWorld Reload(double age)
+            {
+                var land = new Landscape(3);
+                var loaded = new VoxelWorld((chunk, coord) =>
+                {
+                    if (!world.Unsaved.Contains(coord))
+                    {
+                        land.Generate(chunk, coord);
+                        return;
+                    }
+                    var file = new MemoryStream();
+                    ChunkCodec.Write(file, world.GetChunk(coord), looks);
+                    file.Position = 0;
+                    ChunkCodec.Read(file, chunk, looks);
+                }, 3);
+                loaded.Growth.Age = age;
+                return loaded;
+            }
+
+            Vector2Int place = VoxelWorld.ChunkOf(cut.x, cut.z);
+            VoxelWorld same = Reload(world.GetChunk(place).GrownUntil);
+            for (int z = 0; z < Chunk.Size; z++)
+            for (int x = 0; x < Chunk.Size; x++)
+            {
+                int wx = place.x * Chunk.Size + x, wz = place.y * Chunk.Size + z;
+                Vector3Int spot = At(wx, world.SurfaceY(wx, wz), wz);
+                Assert.AreEqual(world.GetStage(spot), same.GetStage(spot));
+            }
+            Assert.Greater(Reload(world.Growth.Age + 2000).GetStage(cut), 0, "it comes back");
+        }
+
+        [Test]
+        public void Grass_MakesWayForEverythingElse()
+        {
+            var world = new VoxelWorld(new Landscape(3).Generate, 3);
+            Vector3Int spot = FindGrass(world, 3);
+            BlockType grass = Blocks.Get(world.GetBlock(spot));
+            Assert.IsTrue(grass.IsPlant && grass.Mineable && grass.IsOpen && !grass.Solid);
+            Assert.IsFalse(grass.DropsFor(Blocks.Get(Blocks.Air)));
+
+            Vector3 above = spot + new Vector3(0.5f, 1.5f, 0.5f);
+            Assert.IsTrue(VoxelPhysics.Raycast(world, above, Vector3.down, 5f, out VoxelHit hit));
+            Assert.AreEqual(spot + Vector3Int.down, hit.Block, "it isn't in the way");
+            Assert.IsTrue(VoxelPhysics.Raycast(world, above, Vector3.down, 5f, out hit, hitPlants: true));
+            Assert.AreEqual(spot, hit.Block);
+            Assert.AreEqual(1.5f - PlantShapes.Height(world.GetStage(spot)) / 16f, hit.Distance, 1e-4f);
+
+            int stage = world.GetStage(spot);
+            world.SetLook(spot, grass.Id, BlockLooks.Fixed(2));
+            Assert.AreEqual(stage, world.GetStage(spot), "a new look doesn't cut it");
+
+            world.SetBlock(spot + Vector3Int.down, Blocks.Air);
+            Assert.AreEqual(Blocks.Air, world.GetBlock(spot), "it goes with the ground");
+            Assert.AreEqual(0, world.Drops.All.Count);
+
+            spot = FindGrass(world, 1);
+            Assert.AreEqual(8, world.AddCube(spot * CarvedBlock.Size, 2, Blocks.Brick, BlockLooks.Follow, 8));
+            Assert.AreEqual(Blocks.Carved, world.GetBlock(spot));
+            Assert.AreEqual(8, Total(world, spot, Blocks.Brick));
+            Assert.AreEqual(0, Total(world, spot, grass.Id), "grass never turns into bits");
+
+            spot = FindGrass(world, 1);
+            world.SetBlock(spot + Vector3Int.up, Blocks.Water);
+            for (int i = 0; i < 20; i++) world.Water.Tick(0.1f);
+            Assert.IsTrue(world.IsWater(spot), "water washes it away");
+            Assert.AreEqual(0, world.GetStage(spot));
+        }
+
+        [Test]
+        public void Grass_IsDrawnAsTallAsItHasGrown()
+        {
+            var world = new VoxelWorld(new Landscape(3).Generate, 3);
+            var looks = new BlockLooks();
+            MeshData mesh = new MeshData(), land = new MeshData();
+            Vector3Int spot = FindGrass(world, 2);
+            Vector2Int coord = VoxelWorld.ChunkOf(spot.x, spot.z);
+            Chunk chunk = world.GetChunk(coord);
+            ChunkMesher.BuildPlants(world, looks, coord, mesh);
+            Assert.AreEqual(chunk.Plants.Count * 8, mesh.Vertices.Count);
+            Assert.AreEqual(chunk.Plants.Count * 12, mesh.Triangles.Count);
+            var tiles = new[] { Blocks.TallGrass, Blocks.GoldenTallGrass }.Select(id => ChunkMesher.TileRect(looks.For(id)[0].Side)).ToArray();
+            int plant = 0;
+            foreach (KeyValuePair<int, byte> grown in chunk.Plants)
+            {
+                int first = plant++ * 8;
+                Assert.AreEqual(PlantShapes.Height(grown.Value) / 16f, mesh.Vertices[first + 1].y - mesh.Vertices[first].y, 1e-4f);
+                Assert.IsTrue(tiles.Any(tile => tile.Contains((mesh.Uvs[first] + mesh.Uvs[first + 2]) / 2f) && Mathf.Abs(tile.yMax - mesh.Uvs[first + 1].y) < 1e-4f));
+                Assert.Greater(mesh.Colors[first].r, 150, "lit by the sky");
+            }
+
+            // The land is the same without it.
+            ChunkMesher.Build(world, looks, coord, land);
+            int faces = land.Vertices.Count;
+            foreach (int index in chunk.Plants.Keys.ToList()) world.SetBlock(At(coord.x * 16 + (index & 15), index >> 8, coord.y * 16 + (index >> 4 & 15)), Blocks.Air);
+            ChunkMesher.Build(world, looks, coord, land);
+            Assert.AreEqual(faces, land.Vertices.Count);
+            ChunkMesher.BuildPlants(world, looks, coord, mesh);
+            Assert.AreEqual(0, mesh.Vertices.Count);
         }
 
         /// <summary>A roof of one kind of block over flat ground, with its chunks around the start loaded.</summary>

@@ -10,14 +10,14 @@ namespace MinerBuilder
     /// <summary>
     /// Reads and writes one chunk. A chunk starts with a list of the block and look names it uses,
     /// then stores each block as a position in that list, then the carved blocks, the items in containers,
-    /// the pipes that are doing something, the machines and the amounts of water. All compressed.
+    /// the pipes that are doing something, the machines, the amounts of water and how far plants have grown. All compressed.
     /// </summary>
     public static class ChunkCodec
     {
         // Version 2 added carved blocks, version 3 containers, version 4 pipes, version 5 machines
         // and version 6 what pipes let through. Version 7 stores only the layers in use, for taller worlds.
-        // Version 8 added how much is in each block of water.
-        const byte Version = 8;
+        // Version 8 added how much is in each block of water, and version 9 how far plants have grown.
+        const byte Version = 9;
         const int OldHeight = 64;
 
         public static void Write(Stream stream, Chunk chunk, BlockLooks looks)
@@ -100,6 +100,14 @@ namespace MinerBuilder
 
                 for (int i = 0; i < cells.Length; i++)
                     if (chunk.At(i) == Blocks.Water) writer.Write(chunk.WaterAt(i));
+
+                writer.Write(chunk.GrownUntil);
+                writer.Write(chunk.Plants.Count);
+                foreach (KeyValuePair<int, byte> plant in chunk.Plants)
+                {
+                    writer.Write(plant.Key);
+                    writer.Write(plant.Value);
+                }
             }
         }
 
@@ -172,7 +180,17 @@ namespace MinerBuilder
                 for (int i = 0; i < water.Length; i++)
                     if (palette[cells[i]].Block == Blocks.Water) water[i] = Math.Min(reader.ReadByte(), (byte)Water.Full);
 
+                double grownUntil = version < 9 ? 0 : reader.ReadDouble();
+                var stages = new Dictionary<int, int>();
+                int plantCount = version < 9 ? 0 : reader.ReadInt32();
+                for (int i = 0; i < plantCount; i++)
+                {
+                    int position = reader.ReadInt32();
+                    stages[position] = Mathf.Clamp(reader.ReadByte(), 1, Growth.Stages);
+                }
+
                 if (isOld) generate?.Invoke(chunk);
+                chunk.GrownUntil = grownUntil;
                 int bottom = isOld ? TerrainGenerator.AddedDepth : 0;
                 int cell = 0;
                 for (int y = bottom; y < bottom + layers; y++)
@@ -194,6 +212,7 @@ namespace MinerBuilder
                         chunk.SetLook(x, y, z, look);
                         // Water without an amount gets one later.
                         if (water.Length > 0 && water[cell] > 0) chunk.SetWater(x, y, z, water[cell]);
+                        if (Blocks.Get(block).IsPlant && stages.TryGetValue(cell, out int stage)) chunk.SetPlant(x, y, z, block, stage);
                     }
 
                     if (containers.TryGetValue(cell, out ItemStack[] stored))

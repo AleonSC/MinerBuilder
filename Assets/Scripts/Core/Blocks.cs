@@ -40,6 +40,9 @@ namespace MinerBuilder
         public bool IsLiquid;
         /// <summary>True for torches, which stand on the ground or lean on a wall and which things move through.</summary>
         public bool IsTorch;
+        /// <summary>True for what grows on top of other blocks. Things move through it and can be built in its place.
+        /// See <see cref="Growth"/>.</summary>
+        public bool IsPlant;
         /// <summary>The light level it shines with. 0 if it doesn't. See <see cref="Lighting"/>.</summary>
         public int Glow;
         /// <summary>What its sounds start with: stone, wood, soil, sand, leaves or metal.</summary>
@@ -57,7 +60,7 @@ namespace MinerBuilder
         public float Speed;
         public int Uses;
 
-        public bool Mineable => (Solid || IsTorch) && Hardness >= 0f;
+        public bool Mineable => (Solid || IsTorch || IsPlant) && Hardness >= 0f;
         /// <summary>True if it fills its whole space and hides what is behind it.</summary>
         public bool Opaque => Solid && !IsPipe;
         /// <summary>True if no light gets through. Some comes through leaves.</summary>
@@ -66,14 +69,14 @@ namespace MinerBuilder
         public bool IsPicture => IsItem && !IsBits;
         /// <summary>Voxels in one of these. Bits are counted one by one.</summary>
         public int Unit => IsBits ? 1 : CarvedBlock.Volume;
-        /// <summary>True for air, water and lava: a place where something can be put.</summary>
-        public bool IsOpen => Id == Blocks.Air || IsLiquid;
-        public bool CanChisel => !IsItem && !IsLiquid && Slots == 0 && !IsPipe && !IsTable && !IsTorch;
+        /// <summary>True for air, water, lava and plants: a place where something can be put.</summary>
+        public bool IsOpen => Id == Blocks.Air || IsLiquid || IsPlant;
+        public bool CanChisel => !IsItem && !IsLiquid && Slots == 0 && !IsPipe && !IsTable && !IsTorch && !IsPlant;
         /// <summary>Most of these in one pile. Tools never share a slot, because each is worn differently.</summary>
         public int MaxStack => IsBits ? Inventory.MaxBits : Tool == ToolKind.None ? Inventory.MaxStack : 1;
 
         /// <summary>True if mining it with this in hand gives something.</summary>
-        public bool DropsFor(BlockType held) => MinTier == 0 || (held.Tool == MinedWith && held.Tier >= MinTier);
+        public bool DropsFor(BlockType held) => !IsPlant && (MinTier == 0 || (held.Tool == MinedWith && held.Tier >= MinTier));
 
         /// <summary>How much health a hit with this in hand takes. Axes hit the hardest.</summary>
         public int Damage => Tool switch
@@ -127,6 +130,7 @@ namespace MinerBuilder
         public const ushort RedRock = 41, OrangeRock = 42, PaleRock = 43;
         public const ushort Water = 44, Lava = 45;
         public const ushort Torch = 46;
+        public const ushort TallGrass = 47, GoldenTallGrass = 48;
         /// <summary>Marks a place that holds a <see cref="CarvedBlock"/>. Never an item.</summary>
         public const ushort Carved = ushort.MaxValue;
 
@@ -188,6 +192,8 @@ namespace MinerBuilder
             Define(Water, "Water", -1f, "water", isLiquid: true);
             Define(Lava, "Lava", -1f, "lava", isLiquid: true, glow: 15);
             Define(Torch, "Torch", 0.1f, "torch", top: "torch_top", sound: "wood", isTorch: true, glow: 14);
+            Define(TallGrass, "Tall Grass", 0.05f, "tall_grass", sound: "leaves", isPlant: true);
+            Define(GoldenTallGrass, "Golden Tall Grass", 0.05f, "golden_tall_grass", sound: "leaves", isPlant: true);
             HandTexture = Texture(itemTextures, "hand");
 
             // These go last, so their ids are free to move when something is added above.
@@ -215,7 +221,7 @@ namespace MinerBuilder
 
         static void Define(ushort id, string name, float hardness, string side, string top = null, string bottom = null,
             ushort drop = Air, int slots = 0, bool isPipe = false, bool isMachine = false, float burns = 0f, bool isSorter = false,
-            bool isTable = false, bool isLiquid = false, bool isTorch = false, int glow = 0, ToolKind minedWith = ToolKind.None, int minTier = 0, string sound = null)
+            bool isTable = false, bool isLiquid = false, bool isTorch = false, bool isPlant = false, int glow = 0, ToolKind minedWith = ToolKind.None, int minTier = 0, string sound = null)
         {
             Add(new BlockType
             {
@@ -230,8 +236,9 @@ namespace MinerBuilder
                 IsTable = isTable,
                 IsLiquid = isLiquid,
                 IsTorch = isTorch,
+                IsPlant = isPlant,
                 Glow = glow,
-                Solid = !isLiquid && !isTorch,
+                Solid = !isLiquid && !isTorch && !isPlant,
                 Burns = burns,
                 MinedWith = minedWith,
                 MinTier = minTier,

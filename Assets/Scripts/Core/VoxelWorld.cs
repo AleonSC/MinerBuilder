@@ -20,6 +20,7 @@ namespace MinerBuilder
         public ItemDrops Drops { get; }
         public Lighting Light { get; }
         public Water Water { get; }
+        public Growth Growth { get; }
         /// <summary>Every machine that was ever used, as of the last tick.</summary>
         public IReadOnlyList<(Vector3Int Position, Machine Machine)> Machines => machines;
 
@@ -29,22 +30,25 @@ namespace MinerBuilder
         /// <summary>Raised after a block or its look changes, with its position.</summary>
         public event Action<Vector3Int> BlockChanged;
 
-        public VoxelWorld(Action<Chunk, Vector2Int> generate)
+        /// <param name="seed">Decides where grass grows. The same as that of the land.</param>
+        public VoxelWorld(Action<Chunk, Vector2Int> generate, int seed = 0)
         {
             this.generate = generate;
             Pipes = new PipeNetwork(this);
             Drops = new ItemDrops(this);
             Light = new Lighting(this);
             Water = new Water(this);
+            Growth = new Growth(seed);
             // The first to hear of it, so everyone after this finds the new light.
             BlockChanged += Light.Update;
         }
 
-        /// <summary>Runs all pipes and machines, and lets water flow.</summary>
+        /// <summary>Runs all pipes and machines, and lets water flow and grass grow.</summary>
         public void Tick(float seconds)
         {
             Water.Tick(seconds);
             Pipes.Tick(seconds);
+            Growth.Tick(seconds);
 
             machines.Clear();
             foreach (KeyValuePair<Vector2Int, Chunk> chunk in chunks) chunk.Value.CollectMachines(CornerOf(chunk.Key), machines);
@@ -81,6 +85,7 @@ namespace MinerBuilder
         {
             chunk.ContentsChanged += () => unsaved.Add(coord);
             chunks.Add(coord, chunk);
+            Growth.Add(coord, chunk);
             Water.Add(coord, chunk);
         }
 
@@ -134,6 +139,8 @@ namespace MinerBuilder
             MarkUnsaved(p);
             BlockChanged?.Invoke(p);
             ushort id = GetBlock(p);
+            Vector3Int above = p + Vector3Int.up;
+            if (Blocks.Get(GetBlock(above)).IsPlant && GrassPatches.PlantOn(id) == Blocks.Air) SetBlock(above, Blocks.Air);
             if (id == Blocks.Air)
             {
                 LetTorchesFall(p);
@@ -173,7 +180,7 @@ namespace MinerBuilder
             for (int side = 0; side < 6; side++) touches |= side != 1 && GetBlock(p + ChunkMesher.Directions[side]) == Blocks.Lava;
             if (!touches) return;
 
-            for (; p.y >= 0 && GetBlock(p) == Blocks.Air; p.y--)
+            for (; p.y >= 0 && (GetBlock(p) == Blocks.Air || Blocks.Get(GetBlock(p)).IsPlant); p.y--)
             {
                 bool meets = false;
                 foreach (Vector3Int side in ChunkMesher.Directions) meets |= IsWater(p + side);
@@ -185,6 +192,10 @@ namespace MinerBuilder
         /// <summary>The voxels at a place, or null if it holds a plain block or air.</summary>
         public CarvedBlock GetCarved(Vector3Int p) => p.y < 0 || p.y >= Chunk.Height ? null
             : GetChunk(ChunkOf(p.x, p.z)).GetCarved(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask);
+
+        /// <summary>How far the plant at a place has grown, from 1 to <see cref="Growth.Stages"/>, or 0 if there is none.</summary>
+        public int GetStage(Vector3Int p) => p.y < 0 || p.y >= Chunk.Height ? 0
+            : GetChunk(ChunkOf(p.x, p.z)).GetStage(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask);
 
         /// <summary>The items in a block such as a chest, or null if this block can't hold any.</summary>
         public Inventory GetContainer(Vector3Int p) => p.y < 0 || p.y >= Chunk.Height ? null
@@ -250,6 +261,7 @@ namespace MinerBuilder
             ushort id = GetBlock(p);
             if (id == Blocks.Carved) return GetCarved(p);
             if (Blocks.Get(id).IsTorch) return TorchShapes.Get(TorchHolder(p));
+            if (Blocks.Get(id).IsPlant) return PlantShapes.Get(GetStage(p));
             if (!Blocks.Get(id).IsPipe) return null;
             JoinedSides(p, out int joined, out int ends);
             return pipeShapes.Body(joined, ends, GetPipe(p).Pulls & ends, Blocks.Get(id).IsSorter);
@@ -300,14 +312,14 @@ namespace MinerBuilder
             new Vector3Int(voxel.x >> CarvedBlock.Bits, voxel.y >> CarvedBlock.Bits, voxel.z >> CarvedBlock.Bits);
 
         /// <summary>
-        /// The kind of one voxel. Blocks that aren't carved count as full, whatever their shape. Water and lava count as
-        /// air, because bits can go there.
+        /// The kind of one voxel. Blocks that aren't carved count as full, whatever their shape. Water, lava and plants
+        /// count as air, because bits can go there.
         /// </summary>
         public ushort GetVoxel(Vector3Int voxel)
         {
             Vector3Int block = BlockOfVoxel(voxel);
             ushort id = GetBlock(block);
-            if (Blocks.Get(id).IsLiquid) return Blocks.Air;
+            if (Blocks.Get(id).IsOpen) return Blocks.Air;
             return id != Blocks.Carved ? id
                 : GetCarved(block).GetBlock(voxel.x & CarvedBlock.Mask, voxel.y & CarvedBlock.Mask, voxel.z & CarvedBlock.Mask);
         }
@@ -376,7 +388,7 @@ namespace MinerBuilder
             return carved;
         }
 
-        CarvedBlock Carve(Vector3Int p) => GetCarved(p) ?? new CarvedBlock(IsLiquid(p) ? Blocks.Air : GetBlock(p), GetLook(p));
+        CarvedBlock Carve(Vector3Int p) => GetCarved(p) ?? new CarvedBlock(Blocks.Get(GetBlock(p)).IsOpen ? Blocks.Air : GetBlock(p), GetLook(p));
 
         void StoreCarved(Vector3Int p, CarvedBlock carved)
         {

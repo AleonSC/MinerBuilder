@@ -32,6 +32,18 @@ Shader "MinerBuilder/Block"
             half _Smoothness;
             half _Surface;
         CBUFFER_END
+
+        TEXTURE2D(_BaseMap);
+        SAMPLER(sampler_BaseMap);
+
+        // Leaves out the see-through pixels of plants. From far away smaller pictures are used, where those are mixed with
+        // the rest and whole plants would vanish, so this always looks at the full one.
+        void CutOut(float2 uv)
+        {
+            #ifdef _ALPHATEST_ON
+            clip(SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv, 0).a - 0.5);
+            #endif
+        }
         ENDHLSL
 
         Pass
@@ -49,6 +61,7 @@ Shader "MinerBuilder/Block"
             #pragma fragment BlockFragment
 
             #pragma shader_feature_local_fragment _SPECULARHIGHLIGHTS_OFF
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
 
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
@@ -58,9 +71,6 @@ Shader "MinerBuilder/Block"
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DistanceFog.hlsl"
-
-            TEXTURE2D(_BaseMap);
-            SAMPLER(sampler_BaseMap);
 
             // Warm like a flame.
             static const half3 LampColor = half3(1.15, 0.82, 0.5);
@@ -104,6 +114,7 @@ Shader "MinerBuilder/Block"
 
             half4 BlockFragment(Varyings input) : SV_Target
             {
+                CutOut(input.uv);
                 bool seeThrough = _Surface > 0.5;
                 half4 base = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv) * _BaseColor;
                 half3 albedo = lerp(base.rgb, HurtColor, input.light.b * 0.6);
@@ -186,15 +197,26 @@ Shader "MinerBuilder/Block"
             #pragma target 2.0
             #pragma vertex DepthVertex
             #pragma fragment DepthFragment
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
 
-            float4 DepthVertex(float4 positionOS : POSITION) : SV_POSITION
+            struct Varyings
             {
-                return TransformObjectToHClip(positionOS.xyz);
+                float4 positionCS : SV_POSITION;
+                float2 uv : TEXCOORD0;
+            };
+
+            Varyings DepthVertex(float4 positionOS : POSITION, float2 uv : TEXCOORD0)
+            {
+                Varyings output;
+                output.positionCS = TransformObjectToHClip(positionOS.xyz);
+                output.uv = TRANSFORM_TEX(uv, _BaseMap);
+                return output;
             }
 
-            half DepthFragment(float4 positionCS : SV_POSITION) : SV_Target
+            half DepthFragment(Varyings input) : SV_Target
             {
-                return positionCS.z;
+                CutOut(input.uv);
+                return input.positionCS.z;
             }
             ENDHLSL
         }
@@ -212,6 +234,7 @@ Shader "MinerBuilder/Block"
             #pragma target 2.0
             #pragma vertex NormalsVertex
             #pragma fragment NormalsFragment
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
             #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/RenderingLayers.hlsl"
 
@@ -221,11 +244,13 @@ Shader "MinerBuilder/Block"
             {
                 float4 positionCS : SV_POSITION;
                 half3 normalWS : TEXCOORD0;
+                float2 uv : TEXCOORD1;
             };
 
-            Varyings NormalsVertex(float4 positionOS : POSITION, float3 normalOS : NORMAL)
+            Varyings NormalsVertex(float4 positionOS : POSITION, float3 normalOS : NORMAL, float2 uv : TEXCOORD0)
             {
                 Varyings output;
+                output.uv = TRANSFORM_TEX(uv, _BaseMap);
                 output.positionCS = TransformObjectToHClip(positionOS.xyz);
                 output.normalWS = half3(TransformObjectToWorldNormal(normalOS));
                 return output;
@@ -238,6 +263,7 @@ Shader "MinerBuilder/Block"
                 #endif
             )
             {
+                CutOut(input.uv);
                 outNormal = half4(PackNormalWSToTexture(normalize(input.normalWS)), 0.0);
                 #ifdef _WRITE_RENDERING_LAYERS
                 outLayers = EncodeMeshRenderingLayer();

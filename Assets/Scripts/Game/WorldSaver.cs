@@ -70,6 +70,7 @@ namespace MinerBuilder
             player.SaveTo(state);
             interactor.SaveTo(state);
             state.Drops = worldView.World.Drops.List();
+            state.Age = worldView.World.Growth.Age;
             worldView.Folder.SaveState(state);
         }
 

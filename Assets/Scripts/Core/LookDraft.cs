@@ -109,6 +109,6 @@ namespace MinerBuilder
 
         static int Index(int face, int x, int y) => (face * Size + y) * Size + x;
 
-        static bool Same(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b;
+        static bool Same(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
     }
 }

@@ -61,7 +61,7 @@ namespace MinerBuilder
         {
             if (player.Paused) return;
             float seconds = Mathf.Min(Time.deltaTime, 0.1f);
-            bool mining = interactor.TryGetTarget(out VoxelHit hit) && interactor.MiningProgress > 0f;
+            bool mining = interactor.TryGetTarget(out VoxelHit hit) && interactor.MiningProgress > 0f && !Blocks.Get(hit.Id).IsPlant;
             ShowCracks(mining ? Mathf.CeilToInt(interactor.MiningProgress * Stages) : 0, hit.Block);
             MoveChips(seconds);
         }

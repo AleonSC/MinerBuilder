@@ -473,6 +473,7 @@ MonoBehaviour:
   blockMaterial: {fileID: 2100000, guid: 10728144d04c2bdcedd45145e1b5c9bf, type: 2}
   waterMaterial: {fileID: 2100000, guid: 68d707a6e8354fd099b5c1c325ca251d, type: 2}
   lavaMaterial: {fileID: 2100000, guid: 6b379cadc1fd4a7fb17137eaa75273ea, type: 2}
+  plantMaterial: {fileID: 2100000, guid: f499807aae224198976c7852ae1ea679, type: 2}
   viewer: {fileID: 700000002}
 --- !u!1 &700000001
 GameObject:

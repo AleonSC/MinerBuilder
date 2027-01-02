@@ -70,6 +70,8 @@ namespace MinerBuilder
             string name = Path.GetFileNameWithoutExtension(file);
             var image = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             bool wide = image.LoadImage(File.ReadAllBytes(file)) && image.height == Size && image.width == Size * LookDraft.Faces;
+            // Only plants may have see-through pixels.
+            bool holes = Blocks.Get(block).IsPlant;
             bool square = image.height == Size && image.width == Size;
 
             if (!wide && !square)
@@ -80,12 +82,12 @@ namespace MinerBuilder
             {
                 int index = looks.AddCustom(block, name);
                 if (index < 0) Debug.LogWarning($"Skipped {file}: there is no room for more looks.");
-                else atlas.SetLook(looks.For(block)[index], Face(image, 0), Face(image, wide ? 1 : 0), Face(image, wide ? 2 : 0));
+                else atlas.SetLook(looks.For(block)[index], Face(image, 0, holes), Face(image, wide ? 1 : 0, holes), Face(image, wide ? 2 : 0, holes));
             }
             UnityEngine.Object.Destroy(image);
         }
 
-        static Color32[] Face(Texture2D image, int face)
+        static Color32[] Face(Texture2D image, int face, bool holes)
         {
             var pixels = new Color32[Size * Size];
             Color32[] all = image.GetPixels32();
@@ -93,7 +95,7 @@ namespace MinerBuilder
             for (int x = 0; x < Size; x++)
             {
                 Color32 color = all[y * image.width + face * Size + x];
-                color.a = 255;
+                color.a = holes && color.a < 128 ? (byte)0 : (byte)255;
                 pixels[y * Size + x] = color;
             }
             return pixels;
