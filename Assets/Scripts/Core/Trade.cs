@@ -23,9 +23,9 @@ namespace MinerBuilder
 
         static readonly Trade[] trader =
         {
-            new Trade(8, Of(Blocks.Iron, 2), Of(Blocks.Log, 16)),
+            new Trade(8, Of(Blocks.IronIngot, 2), Of(Blocks.Log, 16)),
             new Trade(6, Of(Blocks.GlassPane, 16), Of(Blocks.CoalOre, 8), Of(Blocks.Sand, 8)),
-            new Trade(6, Of(Blocks.Torch, 24), Of(Blocks.Iron, 4)),
+            new Trade(6, Of(Blocks.Torch, 24), Of(Blocks.IronIngot, 4)),
             new Trade(4, Of(Blocks.Chest, 2), Of(Blocks.Brick, 20)),
         };
         static readonly Trade[] farmer =
@@ -33,15 +33,15 @@ namespace MinerBuilder
             new Trade(8, Of(Blocks.Thatch, 32), Of(Blocks.Leaves, 16)),
             new Trade(6, Of(Blocks.TilledSoil, 16), Of(Blocks.Dirt, 20)),
             new Trade(6, Of(Blocks.WhiteCloth, 8), Of(Blocks.Leaves, 24)),
-            new Trade(4, Of(Blocks.Iron, 2), Of(Blocks.Glass, 12)),
+            new Trade(4, Of(Blocks.IronIngot, 2), Of(Blocks.Glass, 12)),
         };
         static readonly Trade[] smith =
         {
-            new Trade(3, Of(Blocks.IronPickaxe, 1), Of(Blocks.Iron, 2), Of(Blocks.CoalOre, 6)),
-            new Trade(3, Of(Blocks.IronAxe, 1), Of(Blocks.Iron, 2), Of(Blocks.CoalOre, 6)),
-            new Trade(3, Of(Blocks.IronShovel, 1), Of(Blocks.Iron, 1), Of(Blocks.CoalOre, 4)),
-            new Trade(2, Of(Blocks.IronChisel, 1), Of(Blocks.Iron, 2), Of(Blocks.Stone, 8)),
-            new Trade(8, Of(Blocks.Iron, 6), Of(Blocks.IronOre, 5), Of(Blocks.CoalOre, 1)),
+            new Trade(3, Of(Blocks.IronPickaxe, 1), Of(Blocks.IronIngot, 2), Of(Blocks.CoalOre, 6)),
+            new Trade(3, Of(Blocks.IronAxe, 1), Of(Blocks.IronIngot, 2), Of(Blocks.CoalOre, 6)),
+            new Trade(3, Of(Blocks.IronShovel, 1), Of(Blocks.IronIngot, 1), Of(Blocks.CoalOre, 4)),
+            new Trade(2, Of(Blocks.IronChisel, 1), Of(Blocks.IronIngot, 2), Of(Blocks.Stone, 8)),
+            new Trade(8, Of(Blocks.IronIngot, 6), Of(Blocks.IronOre, 5), Of(Blocks.CoalOre, 1)),
         };
         static readonly Trade[] miner =
         {
@@ -53,9 +53,9 @@ namespace MinerBuilder
         static readonly Trade[] elder =
         {
             new Trade(4, Of(Blocks.Lantern, 4), Of(Blocks.Torch, 8), Of(Blocks.Glass, 4)),
-            new Trade(4, Of(Blocks.RedCloth, 12), Of(Blocks.Iron, 2)),
-            new Trade(4, Of(Blocks.TealCloth, 12), Of(Blocks.Iron, 2)),
-            new Trade(4, Of(Blocks.WhiteCloth, 12), Of(Blocks.Iron, 2)),
+            new Trade(4, Of(Blocks.RedCloth, 12), Of(Blocks.IronIngot, 2)),
+            new Trade(4, Of(Blocks.TealCloth, 12), Of(Blocks.IronIngot, 2)),
+            new Trade(4, Of(Blocks.WhiteCloth, 12), Of(Blocks.IronIngot, 2)),
         };
 
         // What is only traded in one region. Everybody without a trade has these, and traders have the first two.

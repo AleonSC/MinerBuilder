@@ -141,6 +141,7 @@ namespace MinerBuilder
         public const ushort Cobblestone = 51, Plaster = 52, Thatch = 53, SlateTiles = 54, Shingles = 55;
         public const ushort RedCloth = 56, WhiteCloth = 57, TealCloth = 58;
         public const ushort Lantern = 59, DarkPlanks = 60, TilledSoil = 61;
+        public const ushort IronIngot = 62;
         /// <summary>Marks a place that holds a <see cref="CarvedBlock"/>. Never an item.</summary>
         public const ushort Carved = ushort.MaxValue;
 
@@ -217,6 +218,7 @@ namespace MinerBuilder
             Define(Lantern, "Lantern", 0.5f, "lantern", glow: 15, minedWith: ToolKind.Pickaxe);
             Define(DarkPlanks, "Dark Planks", 1.5f, "dark_planks", burns: 5f, minedWith: ToolKind.Axe);
             Define(TilledSoil, "Tilled Soil", 0.7f, "dirt", top: "tilled_soil", drop: Dirt, minedWith: ToolKind.Shovel);
+            DefineItem(IronIngot, "Iron Ingot", "iron_ingot");
             HandTexture = Texture(itemTextures, "hand");
 
             // These go last, so their ids are free to move when something is added above.

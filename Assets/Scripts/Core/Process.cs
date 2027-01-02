@@ -7,8 +7,8 @@ namespace MinerBuilder
     {
         public static readonly IReadOnlyList<Process> All = new[]
         {
-            new Process(Blocks.Furnace, Blocks.IronOre, new ItemStack(Blocks.Iron, 1), 4f),
-            new Process(Blocks.Furnace, Blocks.CrushedIron, new ItemStack(Blocks.Iron, 1), 4f),
+            new Process(Blocks.Furnace, Blocks.IronOre, new ItemStack(Blocks.IronIngot, 1), 4f),
+            new Process(Blocks.Furnace, Blocks.CrushedIron, new ItemStack(Blocks.IronIngot, 1), 4f),
             new Process(Blocks.Furnace, Blocks.Dirt, new ItemStack(Blocks.Brick, 1), 3f),
             new Process(Blocks.Furnace, Blocks.Sand, new ItemStack(Blocks.Glass, 1), 3f),
             new Process(Blocks.Crusher, Blocks.IronOre, new ItemStack(Blocks.CrushedIron, 2), 4f),

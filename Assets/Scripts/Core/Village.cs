@@ -406,7 +406,7 @@ namespace MinerBuilder
             Add(0.5f, Blocks.Planks, 4, 12);
             Add(0.5f, Blocks.GlassPane, 2, 6);
             Add(0.35f, Blocks.CoalOre, 2, 6);
-            Add(0.2f, Blocks.Iron, 1, 3);
+            Add(0.2f, Blocks.IronIngot, 1, 3);
             Add(0.6f, Wares, 4, 12);
         }
 

@@ -605,7 +605,7 @@ namespace MinerBuilder
             }
             // Digging that far is worth it.
             Add(0, 1f, Blocks.CoalOre, deep ? 8 : 3, deep ? 24 : 12);
-            Add(1, deep ? 1f : 0.8f, Blocks.Iron, deep ? 6 : 1, deep ? 16 : 5);
+            Add(1, deep ? 1f : 0.8f, Blocks.IronIngot, deep ? 6 : 1, deep ? 16 : 5);
             Add(2, 0.5f, Blocks.Planks, 4, 16);
             Add(3, deep ? 0.5f : 0.25f, Blocks.IronPickaxe, 1, 1);
             Add(4, deep ? 0.35f : 0.15f, Blocks.IronChisel, 1, 1);
