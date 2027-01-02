@@ -1174,6 +1174,123 @@ namespace MinerBuilder.Tests
             Assert.AreEqual(blue, draft[0, 9, 9]);
         }
 
+        /// <summary>A world that keeps its changed chunks in memory as if they were files.</summary>
+        static VoxelWorld SavedWorld(System.Action<Chunk, Vector2Int> generate, Dictionary<Vector2Int, byte[]> files, BlockLooks looks) => new VoxelWorld((chunk, coord) =>
+        {
+            if (files.TryGetValue(coord, out byte[] file)) ChunkCodec.Read(new MemoryStream(file), chunk, looks);
+            else generate(chunk, coord);
+        }, 7);
+
+        static void SaveAll(VoxelWorld world, Dictionary<Vector2Int, byte[]> files, BlockLooks looks)
+        {
+            foreach (Vector2Int coord in new List<Vector2Int>(world.Unsaved))
+            {
+                var file = new MemoryStream();
+                ChunkCodec.Write(file, world.GetChunk(coord), looks);
+                files[coord] = file.ToArray();
+                world.MarkSaved(coord);
+            }
+        }
+
+        static readonly Vector2Int FarAway = new Vector2Int(1000, 0);
+
+        [Test]
+        public void Forget_LandComesBackAsItWasLeft()
+        {
+            var files = new Dictionary<Vector2Int, byte[]>();
+            var looks = new BlockLooks();
+            LandGenerator land = LandGenerator.Create(LandGenerator.Latest, 7, Biome.All);
+            VoxelWorld left = SavedWorld(land.Generate, files, looks), stayed = new VoxelWorld(land.Generate, 7);
+            var chest = new Vector3Int(3, 300, 3);
+            var chunks = new List<Vector2Int>();
+            for (int z = -3; z <= 3; z++)
+            for (int x = -3; x <= 3; x++) chunks.Add(new Vector2Int(x, z));
+            foreach (VoxelWorld world in new[] { left, stayed })
+            {
+                foreach (Vector2Int coord in chunks) world.Light.Prepare(coord);
+                for (int i = 0; i < 12; i++)
+                {
+                    // Holes with torches on both sides of borders between chunks, and water that runs off.
+                    int x = i * 5 - 30, z = i % 3 * 16 - 17, ground = world.SurfaceY(x, z) - 1;
+                    for (int down = 0; down < 6; down++) world.SetBlock(new Vector3Int(x, ground - down, z), Blocks.Air);
+                    world.SetBlock(new Vector3Int(x, ground - 5, z), Blocks.Torch);
+                    world.SetBlock(new Vector3Int(x + 1, ground + 4, z + 1), i % 2 == 0 ? Blocks.Water : Blocks.Planks, looks.Find(Blocks.Planks, looks.NameOf(Blocks.Planks, 2)));
+                }
+                world.SetBlock(chest, Blocks.Chest);
+                world.GetContainer(chest).Set(4, new ItemStack(Blocks.Iron, 6));
+                RunAll(world, 60f);
+                Settle(world);
+            }
+
+            left.Forget(FarAway, 5, coord => false);
+            Assert.IsTrue(left.IsLoaded(Vector2Int.zero), "its changes aren't saved yet");
+            Assert.IsFalse(left.IsLoaded(new Vector2Int(-4, -4)));
+            SaveAll(left, files, looks);
+            foreach (Vector2Int coord in chunks) left.GetChunk(coord);
+            left.Forget(Vector2Int.zero, 1, coord => coord == new Vector2Int(2, 2));
+            Assert.IsTrue(left.IsLoaded(Vector2Int.zero) && left.IsLoaded(Vector2Int.right), "close enough");
+            Assert.IsFalse(left.IsLoaded(new Vector2Int(2, 0)));
+            Assert.IsTrue(left.IsLoaded(new Vector2Int(2, 2)), "somebody needs it");
+
+            // Grass goes on growing while nobody is there.
+            RunAll(left, 300f);
+            RunAll(stayed, 300f);
+            foreach (Vector2Int coord in chunks) left.Light.Prepare(coord);
+            RunAll(left, 60f);
+            RunAll(stayed, 60f);
+            Settle(left);
+            Settle(stayed);
+            var grass = new GrassPatches(7);
+            foreach (Vector2Int coord in chunks)
+            {
+                Chunk a = left.GetChunk(coord), b = stayed.GetChunk(coord);
+                // Chunks take turns to grow, and those turns come at other times now.
+                grass.Grow(a, coord, left.Growth.Age + 1);
+                grass.Grow(b, coord, left.Growth.Age + 1);
+                int blocks = 0, others = 0, lights = 0;
+                for (int i = 0; i < Chunk.Size * Chunk.Size * Chunk.Height; i++)
+                {
+                    int x = i & 15, y = i >> 8, z = (i >> 4) & 15;
+                    var p = new Vector3Int(coord.x * Chunk.Size + x, y, coord.y * Chunk.Size + z);
+                    if (a[x, y, z] != b[x, y, z]) blocks++;
+                    if (a.GetLook(x, y, z) != b.GetLook(x, y, z) || a.GetStage(x, y, z) != b.GetStage(x, y, z) || left.Water.AmountAt(p) != stayed.Water.AmountAt(p)) others++;
+                    if (left.Light.SkyAt(p) != stayed.Light.SkyAt(p) || left.Light.GlowAt(p) != stayed.Light.GlowAt(p)) lights++;
+                }
+                Assert.AreEqual((0, 0, 0), (blocks, others, lights), $"Chunk {coord}");
+            }
+            Assert.AreEqual(6, left.GetContainer(chest)[4].Count);
+        }
+
+        [Test]
+        public void Forget_KeepsWhatWorksWhileThePlayerIsAway()
+        {
+            var files = new Dictionary<Vector2Int, byte[]>();
+            var looks = new BlockLooks();
+            VoxelWorld world = SavedWorld((chunk, coord) => { }, files, looks);
+            // The chest at the end is in the next chunk.
+            for (int x = 10; x < 16; x++) world.SetBlock(At(x, 12, 5), Blocks.Pipe);
+            world.SetBlock(At(9, 12, 5), Blocks.Chest);
+            world.SetBlock(At(16, 12, 5), Blocks.Chest);
+            world.GetPipe(At(10, 12, 5)).Pulls = 1 << SideToward(Vector3Int.left);
+            world.GetContainer(At(9, 12, 5)).Set(0, new ItemStack(Blocks.Sand, 5));
+            var alone = At(100, 12, 5);
+            Machine furnace = PlaceMachine(world, alone, Blocks.Furnace);
+            furnace.Items.Set(Machine.Input, new ItemStack(Blocks.IronOre, 2));
+            furnace.Items.Set(Machine.Fuel, new ItemStack(Blocks.CoalOre, 1));
+
+            for (float time = 0f; time < 20f; time += 0.05f)
+            {
+                world.Tick(0.05f);
+                SaveAll(world, files, looks);
+                world.Forget(FarAway, 5, coord => false);
+                Assert.IsTrue(world.IsLoaded(Vector2Int.zero) && world.IsLoaded(Vector2Int.right), "pipes and the chests next to them");
+                if (time < 7f) Assert.IsTrue(world.IsLoaded(VoxelWorld.ChunkOf(alone.x, alone.z)), "it isn't done yet");
+            }
+            Assert.AreEqual(5, world.GetContainer(At(16, 12, 5))[0].Count);
+            Assert.IsFalse(world.IsLoaded(VoxelWorld.ChunkOf(alone.x, alone.z)), "nothing left to do");
+            Assert.AreEqual(2, world.GetMachine(alone).Items[Machine.Output].Count, "as it was saved");
+        }
+
         static string TemporaryFolder() => Path.Combine(Path.GetTempPath(), "MinerBuilderTests", System.Guid.NewGuid().ToString("N"));
 
         [Test]

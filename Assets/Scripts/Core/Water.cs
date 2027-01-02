@@ -58,6 +58,8 @@ namespace MinerBuilder
             public Chunk Blocks;
             /// <summary>One bit for this chunk and each around it that has to be drawn again. None if nothing flowed here.</summary>
             public int Redraw;
+            /// <summary>How many places here the light still has to hear about.</summary>
+            public int Unlit;
             // Only chunks where water moves need these.
             ulong[] runs, targets;
             int step;
@@ -179,6 +181,16 @@ namespace MinerBuilder
             }
         }
 
+        /// <summary>False while the light around a chunk doesn't fit its water yet.</summary>
+        internal bool CanRemove(Vector2Int coord) => areas[coord].Unlit == 0;
+
+        /// <summary>Forgets a chunk. Water that was still moving there goes on when the chunk comes back.</summary>
+        internal void Remove(Vector2Int coord)
+        {
+            areas.Remove(coord);
+            last = null;
+        }
+
         void StartColumn(Area area, int x, int z)
         {
             int column = ColumnOf(x, z);
@@ -260,7 +272,12 @@ namespace MinerBuilder
         /// <summary>Lets time pass. Everything that flows does so in steps.</summary>
         public void Tick(float seconds)
         {
-            for (int i = 0; i < LightsPerTick && lights.Count > 0; i++) world.Light.Update(lights.Dequeue());
+            for (int i = 0; i < LightsPerTick && lights.Count > 0; i++)
+            {
+                Vector3Int p = lights.Dequeue();
+                if (TryFind(p.x, p.z, out Area area)) area.Unlit--;
+                world.Light.Update(p);
+            }
 
             wait += seconds;
             if (wait < StepSeconds) return;
@@ -548,7 +565,11 @@ namespace MinerBuilder
                 }
             }
             area.Blocks.SetWater(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask, amount);
-            if (before != Blocks.Water || amount == 0) lights.Enqueue(p);
+            if (before != Blocks.Water || amount == 0)
+            {
+                lights.Enqueue(p);
+                area.Unlit++;
+            }
 
             // The surface slopes towards what is beside it, also in the next chunk.
             if (area.Redraw == 0) touched.Add(area);

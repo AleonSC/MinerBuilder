@@ -47,6 +47,8 @@ namespace MinerBuilder
         Material material, water, lava, plants;
         int viewRadius;
         LandWorkers workers;
+        // False if the world couldn't be read, so its land isn't the land that the saved chunks belong to.
+        bool fitsSave;
 
         public VoxelWorld World { get; private set; }
         public WorldFolder Folder { get; private set; }
@@ -106,6 +108,7 @@ namespace MinerBuilder
                 Debug.LogError($"Couldn't read {WorldList.Current}: {e}");
                 CanSave = false;
             }
+            fitsSave = CanSave;
 
             State ??= new WorldState { Seed = newWorldSeed != 0 ? newWorldSeed : new System.Random().Next(1, int.MaxValue) };
             LandGenerator terrain = LandGenerator.Create(State.Land, State.Seed, State.Biomes);
@@ -124,7 +127,7 @@ namespace MinerBuilder
 
         bool LoadChunk(Chunk chunk, Vector2Int coord, LandGenerator terrain)
         {
-            if (!CanSave) return false;
+            if (!fitsSave) return false;
             try
             {
                 return Folder.TryLoadChunk(coord, chunk, terrain.Generate);
@@ -255,6 +258,16 @@ namespace MinerBuilder
             }
         }
 
+        /// <summary>How many chunks away land is kept in memory.</summary>
+        int KeptRadius()
+        {
+            // Light comes from the chunks around the ones in view. The rest is slack, so nothing is made twice on the way.
+            int seen = viewRadius + 4;
+            // Animals walk about farther away than a short fog reaches, and look ahead.
+            int walked = Mathf.CeilToInt(Animals.GoneDistance / Chunk.Size) + 3;
+            return Mathf.Max(seen, walked);
+        }
+
         /// <summary>
         /// True if a chunk can be shown without generating land first. That takes the chunks around it too, because
         /// light shines in from there. Whatever is missing gets made in the background.
@@ -270,7 +283,7 @@ namespace MinerBuilder
                 if (!workers.IsMaking(part))
                 {
                     if (workers.IsBusy) return false;
-                    if (CanSave && Folder.HasChunk(part))
+                    if (fitsSave && Folder.HasChunk(part))
                     {
                         saved.Add(part);
                         continue;
@@ -297,6 +310,9 @@ namespace MinerBuilder
                 DestroyMeshes(view);
                 Destroy(view.Land.gameObject);
             }
+
+            // One that is being made right now would come back without the changes that are in the save.
+            World.Forget(center, KeptRadius(), workers.IsMaking);
         }
 
         ChunkView CreateView(Vector2Int coord)
