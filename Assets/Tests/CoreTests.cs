@@ -34,6 +34,28 @@ namespace MinerBuilder.Tests
         }
 
         [Test]
+        public void Shadows_CostLessAtEachLowerLevel()
+        {
+            var best = new ShadowSetting.Detail { Distance = 70f, Steps = 4, Resolution = 2048 };
+            Assert.AreEqual(best, ShadowSetting.DetailOf(ShadowSetting.Best, best));
+            Assert.AreEqual(0f, ShadowSetting.DetailOf(0, best).Distance);
+            // Also when the project's own shadows are simple already.
+            var simple = new ShadowSetting.Detail { Distance = 40f, Steps = 1, Resolution = 1024 };
+            for (int level = 1; level <= ShadowSetting.Best; level++)
+            {
+                Assert.Greater(ShadowSetting.DetailOf(level, best).Distance, ShadowSetting.DetailOf(level - 1, best).Distance);
+                foreach (ShadowSetting.Detail own in new[] { best, simple })
+                {
+                    ShadowSetting.Detail detail = ShadowSetting.DetailOf(level, own), lower = ShadowSetting.DetailOf(level - 1, own);
+                    Assert.LessOrEqual(lower.Distance, detail.Distance);
+                    Assert.LessOrEqual(lower.Steps, detail.Steps);
+                    Assert.LessOrEqual(lower.Resolution, detail.Resolution);
+                    Assert.LessOrEqual(detail.Distance, own.Distance);
+                }
+            }
+        }
+
+        [Test]
         public void SetBlock_WorksAtNegativePositions()
         {
             VoxelWorld world = FlatWorld();
@@ -54,6 +76,62 @@ namespace MinerBuilder.Tests
             for (int x = -20; x < 20; x++)
             for (int y = 0; y < Chunk.Height; y++)
                 Assert.AreEqual(a.GetBlock(x, y, 3), b.GetBlock(x, y, 3));
+        }
+
+        [Test]
+        public void LandWorkers_MakeTheSameLandAsTheGame()
+        {
+            LandGenerator Create() => LandGenerator.Create(LandGenerator.Latest, 5, Biome.All);
+            var world = new VoxelWorld(Create().Generate);
+            var made = new Dictionary<Vector2Int, Chunk>();
+            using (var workers = new LandWorkers(Create, 3))
+            {
+                for (int x = -3; x < 3; x++)
+                {
+                    workers.Request(new Vector2Int(x, 2));
+                    // Asking twice changes nothing.
+                    workers.Request(new Vector2Int(x, 2));
+                }
+                Assert.IsTrue(workers.IsMaking(new Vector2Int(0, 2)));
+                var ready = new List<(Vector2Int Coord, Chunk Chunk)>();
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                while (made.Count < 6 && clock.Elapsed.TotalSeconds < 30)
+                {
+                    workers.Collect(ready);
+                    foreach ((Vector2Int coord, Chunk chunk) in ready) made.Add(coord, chunk);
+                    System.Threading.Thread.Sleep(1);
+                }
+                Assert.IsFalse(workers.IsMaking(new Vector2Int(0, 2)));
+            }
+
+            Assert.AreEqual(6, made.Count);
+            foreach (KeyValuePair<Vector2Int, Chunk> chunk in made)
+            {
+                Chunk own = world.GetChunk(chunk.Key);
+                int different = 0;
+                for (int i = 0; i < Chunk.Size * Chunk.Size * Chunk.Height; i++)
+                    if (own[i & 15, i >> 8, (i >> 4) & 15] != chunk.Value[i & 15, i >> 8, (i >> 4) & 15]) different++;
+                Assert.AreEqual(0, different, $"Chunk {chunk.Key}");
+            }
+        }
+
+        [Test]
+        public void Supply_NeverReplacesAChunkThatIsInUse()
+        {
+            VoxelWorld world = FlatWorld();
+            var spot = new Vector3Int(3, 9, 3);
+            world.SetBlock(spot, Blocks.Log);
+            world.Supply(Vector2Int.zero, new Chunk());
+            Assert.AreEqual(Blocks.Log, world.GetBlock(spot));
+
+            // Anywhere else it is used as it is, and changes to it are saved.
+            var chunk = new Chunk();
+            chunk[1, 5, 1] = Blocks.Chest;
+            world.Supply(new Vector2Int(1, 0), chunk);
+            Assert.AreEqual(Blocks.Chest, world.GetBlock(17, 5, 1));
+            Assert.AreEqual(Blocks.Air, world.GetBlock(18, 5, 1));
+            world.GetContainer(new Vector3Int(17, 5, 1)).Set(0, new ItemStack(Blocks.Dirt, 1));
+            CollectionAssert.Contains(world.Unsaved, new Vector2Int(1, 0));
         }
 
         /// <summary>Worlds only save the chunks a player changed, so the ground around those must never change.</summary>

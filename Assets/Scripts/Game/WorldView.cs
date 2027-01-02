@@ -40,9 +40,13 @@ namespace MinerBuilder
         readonly Queue<Vector2Int> restyle = new Queue<Vector2Int>(), flowing = new Queue<Vector2Int>(), growing = new Queue<Vector2Int>();
         readonly List<Vector2Int> loadOrder = new List<Vector2Int>();
         readonly List<Vector2Int> toUnload = new List<Vector2Int>();
+        readonly List<(Vector2Int Coord, Chunk Chunk)> made = new List<(Vector2Int, Chunk)>();
+        // Chunks that have to be read from the save instead of generated.
+        readonly HashSet<Vector2Int> saved = new HashSet<Vector2Int>();
         readonly MeshData meshData = new MeshData(), waterData = new MeshData(), lavaData = new MeshData(), deepData = new MeshData(), plantData = new MeshData();
         Material material, water, lava, plants;
         int viewRadius;
+        LandWorkers workers;
 
         public VoxelWorld World { get; private set; }
         public WorldFolder Folder { get; private set; }
@@ -114,6 +118,7 @@ namespace MinerBuilder
             World.Light.Changed += Restyle;
             World.Water.Changed += Flow;
             World.Growth.Changed += Grow;
+            workers = new LandWorkers(() => LandGenerator.Create(State.Land, State.Seed, State.Biomes), LandWorkers.ThreadsFor(SystemInfo.processorCount));
             foreach ((ItemStack stack, Vector3 position) in State.Drops) World.Drops.Add(stack, position, Vector3.zero);
         }
 
@@ -148,6 +153,7 @@ namespace MinerBuilder
 
         void OnDestroy()
         {
+            workers?.Dispose();
             foreach (ChunkView view in views.Values) DestroyMeshes(view);
             Destroy(material);
             Destroy(water);
@@ -232,14 +238,48 @@ namespace MinerBuilder
 
         void Load(Vector2Int center)
         {
+            workers.Collect(made);
+            foreach ((Vector2Int coord, Chunk chunk) in made)
+            {
+                if (chunk != null) World.Supply(coord, chunk);
+                else World.GetChunk(coord);
+            }
+
             int budget = chunksPerFrame;
             foreach (Vector2Int offset in loadOrder)
             {
                 Vector2Int coord = center + offset;
-                if (views.ContainsKey(coord)) continue;
+                if (views.ContainsKey(coord) || !HasLand(coord)) continue;
                 views.Add(coord, CreateView(coord));
                 if (--budget == 0) return;
             }
+        }
+
+        /// <summary>
+        /// True if a chunk can be shown without generating land first. That takes the chunks around it too, because
+        /// light shines in from there. Whatever is missing gets made in the background.
+        /// </summary>
+        bool HasLand(Vector2Int coord)
+        {
+            bool ready = true;
+            for (int z = -1; z <= 1; z++)
+            for (int x = -1; x <= 1; x++)
+            {
+                Vector2Int part = coord + new Vector2Int(x, z);
+                if (World.IsLoaded(part) || saved.Contains(part)) continue;
+                if (!workers.IsMaking(part))
+                {
+                    if (workers.IsBusy) return false;
+                    if (CanSave && Folder.HasChunk(part))
+                    {
+                        saved.Add(part);
+                        continue;
+                    }
+                    workers.Request(part);
+                }
+                ready = false;
+            }
+            return ready;
         }
 
         void Unload(Vector2Int center)

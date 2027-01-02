@@ -268,6 +268,17 @@ The volume slider is in the main menu and the pause menu.
 
 The **Fog distance** slider in the pause menu sets how far you can see, from 32 to 248 blocks. It starts at 136. Land is loaded as far as the fog reaches, so a shorter distance runs faster and a longer one needs a faster computer. After you raise it, the new land takes a few seconds to appear.
 
+## Shadows
+
+**Shadows** in the pause menu sets how good the sun's shadows look. It starts at High. Lower it if the game runs slowly.
+
+| Shadows | Up to | Detail |
+|---|---|---|
+| High | 70 blocks away | Sharpest close by |
+| Medium | 50 blocks | A bit softer |
+| Low | 30 blocks | Coarser |
+| Off | | Outside there are none. Caves stay dark |
+
 ## Worlds
 
 Click Play in the main menu to open, make or delete a world. To switch worlds while playing, press Esc and choose **Save and quit to main menu**.
@@ -291,6 +302,8 @@ Worlds are 384 blocks tall: at least 120 blocks of ground down to bedrock, and a
 - `Assets/Resources/Sounds`: every sound as a WAV file.
 
 **Change the land:** each region in `Landscape.cs` has its low ground in `BaseHeight`, its water in `AddWater`, its cliffs in `AddCliffs`, `Inside` and `IsRock`, its surface in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `LandGenerator.Latest` instead. Worlds from before regions keep the one in `TerrainGenerator.cs` that way, and those from before caves or deep mines get `Landscape` without them.
+
+Land is generated on other threads by `LandWorkers.cs`, each with its own generator. So a generator may only use its own fields and the chunk it is given, and nothing from Unity that needs the main thread.
 
 **Change what is underground:** how wide tunnels are and how common lava lakes are is at the top of `Caves.cs` and in its `FindLakes`. `Mineshafts.cs` has the size of the mines at its top, their passages in `Sprawl` and `TryAdd` and what is in the chests in `AddChest`. `Landscape.CaveRoof` decides where caves may reach the surface. All of this changes existing worlds too, wherever nobody has built or mined.
 

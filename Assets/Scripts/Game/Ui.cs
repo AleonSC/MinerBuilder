@@ -165,9 +165,31 @@ namespace MinerBuilder
         /// <summary>A slider from 0 to 1 with its name on the left.</summary>
         public static void AddSetting(string label, Transform parent, Vector2 position, float value, Action<float> onChange)
         {
-            AddShadowText(label + " Label", parent, Center, position + new Vector2(-145f, 0f), new Vector2(150f, 40f), 24, TextAnchor.MiddleLeft).text = label;
+            AddSettingLabel(label, parent, position);
             AddSlider(label, parent, position + new Vector2(75f, 0f), new Vector2(290f, 22f), onChange).SetValueWithoutNotify(value);
         }
+
+        /// <summary>A setting with a few choices, its name on the left and arrows to go through them.</summary>
+        public static void AddChoice(string label, Transform parent, Vector2 position, string[] choices, int chosen, Action<int> onChange)
+        {
+            AddSettingLabel(label, parent, position);
+            UnityEngine.UI.Text shown = AddText(label, parent, Center, position + new Vector2(75f, 0f), new Vector2(190f, 34f), 24, TextAnchor.MiddleCenter);
+            shown.text = choices[chosen];
+            void Turn(int by)
+            {
+                int next = Mathf.Clamp(chosen + by, 0, choices.Length - 1);
+                if (next == chosen) return;
+                chosen = next;
+                shown.text = choices[chosen];
+                onChange(chosen);
+            }
+            var arrow = new Vector2(44f, 34f);
+            AddTextButton("<", parent, position + new Vector2(-48f, 0f), arrow, Control, () => Turn(-1));
+            AddTextButton(">", parent, position + new Vector2(198f, 0f), arrow, Control, () => Turn(1));
+        }
+
+        static void AddSettingLabel(string label, Transform parent, Vector2 position) =>
+            AddShadowText(label + " Label", parent, Center, position + new Vector2(-145f, 0f), new Vector2(150f, 40f), 24, TextAnchor.MiddleLeft).text = label;
 
         /// <summary>The volume of the whole game, which is remembered. Clicks along so the change can be heard.</summary>
         public static void AddVolume(Transform parent, Vector2 position)

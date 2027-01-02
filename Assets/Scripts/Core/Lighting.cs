@@ -165,7 +165,15 @@ namespace MinerBuilder
         /// <param name="right">The way from the first corner to the last.</param>
         public void Corners(Vector3Int front, Vector3Int up, Vector3Int right, Color32[] into)
         {
-            for (int i = 0; i < 9; i++) around[i] = Look(front + up * (i / 3 - 1) + right * (i % 3 - 1));
+            int x = front.x & Chunk.Mask, z = front.z & Chunk.Mask;
+            if (x > 0 && x < Chunk.Mask && z > 0 && z < Chunk.Mask && front.y > 0 && front.y < Chunk.Height - 1 && TryFind(front.x, front.z, out Area area))
+            {
+                // All nine are in this chunk, which is the case for most sides.
+                int middle = IndexOf(front.x, front.y, front.z), upward = StepOf(up), across = StepOf(right);
+                for (int i = 0; i < 9; i++) around[i] = Look(area, middle + upward * (i / 3 - 1) + across * (i % 3 - 1));
+            }
+            else
+                for (int i = 0; i < 9; i++) around[i] = Look(front + up * (i / 3 - 1) + right * (i % 3 - 1));
             into[0] = Corner(3, 1, 0);
             into[1] = Corner(3, 7, 6);
             into[2] = Corner(5, 7, 8);
@@ -196,13 +204,21 @@ namespace MinerBuilder
         {
             if (p.y < 0) return -1;
             if (p.y >= Chunk.Height || !TryFind(p.x, p.z, out Area area)) return Full;
-            int index = IndexOf(p.x, p.y, p.z), level = area.GetBoth(index);
+            return Look(area, IndexOf(p.x, p.y, p.z));
+        }
+
+        static int Look(Area area, int index)
+        {
+            int level = area.GetBoth(index);
             return level == 0 && StopsLight(area.Blocks.At(index)) ? -1 : level;
         }
 
         // Working it out
 
         static int IndexOf(int x, int y, int z) => (y << 8) | ((z & Chunk.Mask) << 4) | (x & Chunk.Mask);
+
+        /// <summary>How much further on a place is in an area after this step, as long as it stays inside.</summary>
+        static int StepOf(Vector3Int way) => way.y * 256 + way.z * 16 + way.x;
 
         static bool StopsLight(ushort id) => Blocks.Get(id).StopsLight;
 
