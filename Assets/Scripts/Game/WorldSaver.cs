@@ -11,7 +11,10 @@ namespace MinerBuilder
         [SerializeField] PlayerController player;
         [SerializeField] BlockInteractor interactor;
         [SerializeField, Min(1f)] float secondsBetweenSaves = 15f;
+        [SerializeField, Range(1, 32)] int chunksPerFrame = 2;
 
+        // Chunks that the save every few seconds still has to write.
+        readonly Queue<Vector2Int> waiting = new Queue<Vector2Int>();
         float nextSave;
         string failure = "";
 
@@ -29,7 +32,19 @@ namespace MinerBuilder
 
         void Update()
         {
-            if (Time.unscaledTime >= nextSave) Save();
+            if (Time.unscaledTime >= nextSave)
+            {
+                nextSave = Time.unscaledTime + secondsBetweenSaves;
+                waiting.Clear();
+                if (worldView.CanSave && Write(SaveState))
+                    foreach (Vector2Int coord in worldView.World.Unsaved) waiting.Enqueue(coord);
+            }
+            // Water that flows can change a lot of chunks, so they take turns.
+            for (int i = 0; i < chunksPerFrame && waiting.Count > 0; i++)
+            {
+                Vector2Int coord = waiting.Dequeue();
+                if (!Write(() => SaveChunk(coord))) waiting.Clear();
+            }
         }
 
         void OnApplicationQuit()
@@ -41,21 +56,34 @@ namespace MinerBuilder
         public bool Save()
         {
             nextSave = Time.unscaledTime + secondsBetweenSaves;
-            if (!worldView.CanSave) return false;
+            waiting.Clear();
+            return worldView.CanSave && Write(() =>
+            {
+                SaveState();
+                foreach (Vector2Int coord in new List<Vector2Int>(worldView.World.Unsaved)) SaveChunk(coord);
+            });
+        }
 
+        void SaveState()
+        {
+            WorldState state = worldView.State;
+            player.SaveTo(state);
+            interactor.SaveTo(state);
+            state.Drops = worldView.World.Drops.List();
+            worldView.Folder.SaveState(state);
+        }
+
+        void SaveChunk(Vector2Int coord)
+        {
+            worldView.Folder.SaveChunk(coord, worldView.World.GetChunk(coord));
+            worldView.World.MarkSaved(coord);
+        }
+
+        bool Write(Action save)
+        {
             try
             {
-                WorldState state = worldView.State;
-                player.SaveTo(state);
-                interactor.SaveTo(state);
-                state.Drops = worldView.World.Drops.List();
-                worldView.Folder.SaveState(state);
-
-                foreach (Vector2Int coord in new List<Vector2Int>(worldView.World.Unsaved))
-                {
-                    worldView.Folder.SaveChunk(coord, worldView.World.GetChunk(coord));
-                    worldView.World.MarkSaved(coord);
-                }
+                save();
                 failure = "";
                 return true;
             }

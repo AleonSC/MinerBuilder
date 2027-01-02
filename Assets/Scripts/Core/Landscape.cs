@@ -452,7 +452,7 @@ namespace MinerBuilder
 
             int bend = column.Region == Region.Canyon ? (int)(Noise(wx / 40f, wz / 40f, 51) * 3f) : 0;
             for (int y = column.Base + 1; y <= column.Water; y++)
-                if (!solid[y]) chunk[x, Lift + y, z] = Blocks.Water;
+                if (!solid[y]) chunk.SetWater(x, Lift + y, z, y == column.Water ? Water.Still : Water.Full);
 
             int roof = caves == null ? 0 : CaveRoof(column, wx, wz);
             int depth = 0;

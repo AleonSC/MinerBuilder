@@ -57,7 +57,7 @@ namespace MinerBuilder
         public const int AtlasTiles = 32;
 
         /// <summary>How full a block of water or lava is at the surface.</summary>
-        public const float WaterHeight = 14f / 16f;
+        public const float WaterHeight = Water.Still / (float)Water.Full;
 
         /// <summary>Below this is nothing that can be seen from the surface, apart from looking down a hole.</summary>
         public const int DeepTop = TerrainGenerator.AddedDepth;
@@ -91,7 +91,7 @@ namespace MinerBuilder
         public static void Build(VoxelWorld world, BlockLooks looks, Vector2Int coord, MeshData mesh, MeshData water = null, MeshData lava = null, MeshData deep = null)
         {
             mesh.Clear();
-            water?.Clear();
+            if (water != null) BuildWater(world, looks, coord, water);
             lava?.Clear();
             deep?.Clear();
             MeshData surface = mesh;
@@ -111,9 +111,8 @@ namespace MinerBuilder
                     if (packed && x == 1 && z > 0 && z < Chunk.Mask) x = Chunk.Mask;
                     ushort id = chunk[x, y, z];
                     if (id == Blocks.Air) continue;
-                    MeshData liquid = id == Blocks.Water ? water : id == Blocks.Lava ? lava : null;
-                    if (liquid != null)
-                        AddLiquid(liquid, world, id, new Vector3Int(originX + x, y, originZ + z), new Vector3(x, y, z), looks.Resolve(id, BlockLooks.Follow));
+                    if (id == Blocks.Lava && lava != null)
+                        AddLiquid(lava, world, id, new Vector3Int(originX + x, y, originZ + z), new Vector3(x, y, z), looks.Resolve(id, BlockLooks.Follow));
                     if (id == Blocks.Torch)
                     {
                         // The picture belongs to a torch on the ground, so one on a wall is that one moved over.
@@ -162,20 +161,83 @@ namespace MinerBuilder
             }
         }
 
+        /// <summary>Like <see cref="Build"/>, but only the water. That is quick enough to do all the time while it flows.</summary>
+        public static void BuildWater(VoxelWorld world, BlockLooks looks, Vector2Int coord, MeshData mesh)
+        {
+            mesh.Clear();
+            Chunk chunk = world.GetChunk(coord);
+            if (chunk.WaterCount == 0) return;
+            world.Light.Prepare(coord);
+            BlockLook look = looks.Resolve(Blocks.Water, BlockLooks.Follow);
+            int count = chunk.Layers * Chunk.Size * Chunk.Size;
+            for (int i = 0; i < count; i++)
+            {
+                if (chunk.At(i) != Blocks.Water) continue;
+                var place = new Vector3Int(i & Chunk.Mask, i >> (Chunk.Bits * 2), (i >> Chunk.Bits) & Chunk.Mask);
+                AddLiquid(mesh, world, Blocks.Water, place + new Vector3Int(coord.x * Chunk.Size, 0, coord.y * Chunk.Size), place, look);
+            }
+        }
+
         /// <summary>Adds the sides of a block of water or lava that don't touch more of it or a wall.</summary>
         static void AddLiquid(MeshData mesh, VoxelWorld world, ushort id, Vector3Int block, Vector3 offset, BlockLook look)
         {
-            float height = world.GetBlock(block + Vector3Int.up) == id ? 1f : WaterHeight;
+            bool measured = false;
             for (int d = 0; d < 6; d++)
             {
                 BlockType next = Blocks.Get(world.GetBlock(block + Directions[d]));
                 // The surface lies a bit below the block above it, so that one doesn't cover it.
                 if (next.Id == id || next.Opaque && d != 0) continue;
-                Vector3 corner = offset + Corners[d][0];
-                if (d == 0) corner.y = offset.y + height;
-                float up = d > 1 ? height : 1f;
-                AddFace(mesh, d, corner, new Vector2(1f, up), UvRect(Tile(look, d), 0f, 0f, 1f, up));
+                if (!measured) MeasureSurface(world, id, block);
+                measured = true;
+
+                AddFace(mesh, d, offset + Corners[d][0], Vector2.one, UvRect(Tile(look, d), 0f, 0f, 1f, 1f));
+                int first = mesh.Vertices.Count - 4;
+                Vector2 low = mesh.Uvs[first];
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector3 corner = Corners[d][i];
+                    if (corner.y == 0f) continue;
+                    float height = surface[(int)corner.z * 2 + (int)corner.x];
+                    mesh.Vertices[first + i] = offset + new Vector3(corner.x, height, corner.z);
+                    if (d > 1) mesh.Uvs[first + i] = new Vector2(mesh.Uvs[first + i].x, Mathf.Lerp(low.y, mesh.Uvs[first + i].y, height));
+                }
                 LightFace(mesh, world.Light, block + Directions[d], d);
+            }
+        }
+
+        // How high the surface is at the corners of a block, by x and then z.
+        static readonly float[] surface = new float[4];
+        static readonly float[] heights = new float[9];
+
+        /// <summary>
+        /// Finds how high water or lava stands at the four corners of a block. Water slopes from one block to the next, so
+        /// each corner is as high as the blocks around it are on average.
+        /// </summary>
+        static void MeasureSurface(VoxelWorld world, ushort id, Vector3Int block)
+        {
+            float own = world.LiquidHeight(block);
+            bool isFlat = id != Blocks.Water || own == 1f;
+            for (int i = 0; i < 9 && !isFlat; i++)
+            {
+                Vector3Int next = block + new Vector3Int(i % 3 - 1, 0, i / 3 - 1);
+                heights[i] = world.GetBlock(next) == id ? world.LiquidHeight(next) : 0f;
+            }
+            for (int corner = 0; corner < 4; corner++)
+            {
+                surface[corner] = own;
+                if (isFlat) continue;
+                float sum = 0f;
+                int count = 0, first = corner / 2 * 3 + corner % 2;
+                bool isFull = false;
+                for (int i = 0; i < 4; i++)
+                {
+                    float height = heights[first + i / 2 * 3 + i % 2];
+                    isFull |= height == 1f;
+                    if (height == 0f) continue;
+                    sum += height;
+                    count++;
+                }
+                surface[corner] = isFull ? 1f : sum / count;
             }
         }
 

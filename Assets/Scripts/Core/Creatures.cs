@@ -116,7 +116,7 @@ namespace MinerBuilder
             int y = world.SurfaceY(x, z);
             while (world.IsLiquid(new Vector3Int(x, y, z))) y++;
             ground = world.GetBlock(x, y - 1, z);
-            spot.y = Blocks.Get(ground).IsLiquid ? y - 1 + ChunkMesher.WaterHeight : y + 0.01f;
+            spot.y = Blocks.Get(ground).IsLiquid ? y - 1 + world.LiquidHeight(new Vector3Int(x, y - 1, z)) : y + 0.01f;
             return true;
         }
 
@@ -326,7 +326,8 @@ namespace MinerBuilder
             int bottom = cell.y, top = cell.y;
             while (world.IsWater(new Vector3Int(cell.x, bottom - 1, cell.z))) bottom--;
             while (world.IsWater(new Vector3Int(cell.x, top + 1, cell.z))) top++;
-            return Mathf.Lerp(bottom + 0.1f, top + ChunkMesher.WaterHeight - animal.Kind.Height - 0.1f, animal.Hover);
+            float highest = top + world.LiquidHeight(new Vector3Int(cell.x, top, cell.z)) - animal.Kind.Height - 0.1f;
+            return Mathf.Lerp(bottom + 0.1f, Mathf.Max(highest, bottom + 0.1f), animal.Hover);
         }
 
         float HeightAboveGround(Animal animal)
