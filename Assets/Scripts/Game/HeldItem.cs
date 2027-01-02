@@ -27,6 +27,7 @@ namespace MinerBuilder
         Transform hand;
         Mesh mesh;
         MeshData shown;
+        Color32 light;
         bool bare;
         // Goes from 0 to 1.
         float raised;
@@ -66,12 +67,15 @@ namespace MinerBuilder
             ItemStack held = interactor.Inventory[interactor.SelectedSlot];
             MeshData model = held.IsEmpty ? worldView.Models.Arm
                 : worldView.Models.Get(held.Id, worldView.Looks.Resolve(held.Id, interactor.GetPlacingLook(held.Id)));
-            if (model == shown) return;
+            Color32 now = worldView.LightOn(head.position, held.Id);
+            if (model == shown && now.Equals(light)) return;
+            if (model != shown) raised = 0f;
             shown = model;
-            raised = 0f;
+            light = now;
             bare = held.IsEmpty;
             swing.Motion = bare ? Swing.Punch : Swing.Chop;
             meshData.Clear();
+            meshData.Light = light;
             if (bare) meshData.Append(model, Vector3.zero, ArmSize);
             // Seen from behind, so the head of a tool points forward and to the left.
             else if (Blocks.Get(held.Id).IsPicture) meshData.Append(model, Vector3.zero, PictureSize, -110f);

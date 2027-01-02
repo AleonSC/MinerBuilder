@@ -929,7 +929,7 @@ namespace MinerBuilder.Tests
 
                 var state = new WorldState
                 {
-                    Seed = -77, HasPlayer = true, Position = new Vector3(1.5f, 20f, -3f), Yaw = 90f, Pitch = -10f, SelectedSlot = 4,
+                    Seed = -77, HasPlayer = true, Position = new Vector3(1.5f, 20f, -3f), Yaw = 90f, Pitch = -10f, Health = 13, SelectedSlot = 4,
                     Items = new[] { default, new ItemStack { Id = Blocks.IronOre, Voxels = 12 * CarvedBlock.Volume + 7 } },
                 };
                 state.PlacingLooks[Blocks.Sand] = BlockLooks.Fixed(5);
@@ -943,6 +943,7 @@ namespace MinerBuilder.Tests
                 Assert.AreEqual(state.Position, loaded.Position);
                 Assert.AreEqual(90f, loaded.Yaw);
                 Assert.AreEqual(-10f, loaded.Pitch);
+                Assert.AreEqual(13, loaded.Health);
                 Assert.AreEqual(4, loaded.SelectedSlot);
                 Assert.IsTrue(loaded.Items[0].IsEmpty);
                 Assert.AreEqual(Blocks.IronOre, loaded.Items[1].Id);
@@ -965,6 +966,7 @@ namespace MinerBuilder.Tests
                 WorldState before = WorldState.Read(new BinaryReader(new MemoryStream(old)), looks);
                 Assert.AreEqual(LandGenerator.Biomes, before.Land, "worlds from before regions keep their land");
                 Assert.AreEqual(state.Position, before.Position);
+                Assert.AreEqual(Health.Most, before.Health);
                 old[0] = 3;
                 WorldState moved = WorldState.Read(new BinaryReader(new MemoryStream(old)), looks);
                 Vector3 up = Vector3.up * TerrainGenerator.AddedDepth;
@@ -1002,7 +1004,7 @@ namespace MinerBuilder.Tests
             Assert.AreEqual(Vector3.up * TerrainGenerator.AddedDepth, loaded.Position);
 
             // The other kind was moved up and ended before the biomes.
-            int biomeBytes = 4 + 1 + gone.Name.Length + 1 + Biome.WoodedHills.Name.Length + 1;
+            int biomeBytes = 4 + 1 + 1 + gone.Name.Length + 1 + Biome.WoodedHills.Name.Length + 1;
             System.Array.Resize(ref saved, saved.Length - biomeBytes);
             loaded = WorldState.Read(new BinaryReader(new MemoryStream(saved)), looks);
             CollectionAssert.AreEqual(new[] { Biome.WoodedHills }, loaded.Biomes);
@@ -1777,7 +1779,7 @@ namespace MinerBuilder.Tests
             }
             foreach (string name in new[] { "chisel", "pickup", "throw", "tool_break", "click", "slot", "craft", "chest_open", "chest_close",
                 "pipe_switch", "wind_loop", "cave_loop", "bird", "water_splash", "water_swim", "water_out",
-                "lava_loop", "lava_burn" }) Assert.Contains(name, names.ToList());
+                "lava_loop", "lava_burn", "monster_growl", "monster_hurt", "monster_die", "player_hurt" }) Assert.Contains(name, names.ToList());
         }
 
         [Test]
@@ -2387,10 +2389,10 @@ namespace MinerBuilder.Tests
                 var player = new Vector3(0.5f, 10f, 0.5f);
                 Animal animal = animals.Add(kind, new Vector3(1.5f, ground, 0.5f));
                 animals.Tick(0.02f, player, Vector3.forward);
-                Assert.IsTrue(animal.Fleeing, kind.Name);
+                Assert.IsTrue(animal.Hurrying, kind.Name);
                 for (int i = 0; i < 1000; i++) animals.Tick(0.02f, player, Vector3.forward);
                 Assert.Greater(FlatDistance(animal.Position, player), kind.Shy, kind.Name);
-                Assert.IsFalse(animal.Fleeing, kind.Name);
+                Assert.IsFalse(animal.Hurrying, kind.Name);
             }
         }
 
@@ -2581,8 +2583,9 @@ namespace MinerBuilder.Tests
         [Test]
         public void AnimalModels_FitTheirPicturesAndFaceOut()
         {
-            var models = new AnimalModels();
-            foreach (AnimalKind kind in AnimalKind.All)
+            AnimalKind[] kinds = AnimalKind.All.Concat(MonsterKind.All).ToArray();
+            var models = new AnimalModels(kinds);
+            foreach (AnimalKind kind in kinds)
             {
                 var used = new Dictionary<Vector2Int, AnimalPart>();
                 foreach (AnimalPart part in kind.Parts)
@@ -2615,14 +2618,410 @@ namespace MinerBuilder.Tests
         [Test]
         public void AnimalModels_ThereIsAPictureForEach()
         {
-            foreach (string name in new AnimalModels().Pictures)
+            IEnumerable<string> names = new AnimalModels(AnimalKind.All).Pictures.Select(name => $"Animals/{name}")
+                .Concat(new AnimalModels(MonsterKind.All).Pictures.Select(name => $"Monsters/{name}"));
+            foreach (string name in names)
             {
-                var picture = Resources.Load<Texture2D>($"Animals/{name}");
+                var picture = Resources.Load<Texture2D>(name);
                 Assert.IsNotNull(picture, name);
                 Assert.IsTrue(picture.isReadable, name);
                 Assert.AreEqual(AnimalModels.PictureSize, picture.width, name);
                 Assert.AreEqual(AnimalModels.PictureSize, picture.height, name);
             }
+        }
+
+        // Light
+
+        /// <summary>Works out both kinds of light the slow way: over and over, until nothing gets brighter.</summary>
+        static Dictionary<Vector3Int, (int Sky, int Glow)> SlowLight(VoxelWorld world, Vector3Int from, Vector3Int to)
+        {
+            var light = new Dictionary<Vector3Int, (int Sky, int Glow)>();
+            bool Passes(Vector3Int a, int d)
+            {
+                Vector3Int b = a + ChunkMesher.Directions[d];
+                bool Closed(Vector3Int p, int side) => world.GetBlock(p) == Blocks.Carved
+                    ? world.GetCarved(p).CoversSide(side) : Blocks.Get(world.GetBlock(p)).StopsLight;
+                return !Closed(b, d ^ 1) && (world.GetBlock(a) != Blocks.Carved || !Closed(a, d));
+            }
+            for (int x = from.x; x <= to.x; x++)
+            for (int z = from.z; z <= to.z; z++)
+            {
+                bool open = true;
+                for (int y = to.y; y >= from.y; y--)
+                {
+                    BlockType block = Blocks.Get(world.GetBlock(x, y, z));
+                    open &= !block.Opaque && !block.IsLiquid;
+                    light[new Vector3Int(x, y, z)] = (open ? Lighting.Full : 0, block.Glow);
+                }
+            }
+            for (bool changed = true; changed;)
+            {
+                changed = false;
+                foreach (Vector3Int p in light.Keys.ToList())
+                for (int d = 0; d < 6; d++)
+                {
+                    Vector3Int next = p + ChunkMesher.Directions[d];
+                    if (!light.TryGetValue(next, out (int Sky, int Glow) there) || !Passes(p, d)) continue;
+                    var better = (Mathf.Max(there.Sky, light[p].Sky - 1), Mathf.Max(there.Glow, light[p].Glow - 1));
+                    if (better == there) continue;
+                    light[next] = better;
+                    changed = true;
+                }
+            }
+            return light;
+        }
+
+        /// <summary>A roof over flat ground with a hole in it, and all sorts of things below that change now and then.</summary>
+        [Test]
+        public void Light_StaysRightWhateverChanges()
+        {
+            VoxelWorld world = FlatWorld();
+            for (int x = -24; x < 40; x++)
+            for (int z = -24; z < 40; z++) world.SetBlock(new Vector3Int(x, 18, z), Blocks.Stone);
+            world.Light.Prepare(Vector2Int.zero);
+
+            var random = new System.Random(5);
+            var kinds = new[] { Blocks.Stone, Blocks.Stone, Blocks.Stone, Blocks.Air, Blocks.Air, Blocks.Air, Blocks.Torch, Blocks.Lava, Blocks.Leaves, Blocks.Water, Blocks.Pipe };
+            for (int round = 0; round < 6; round++)
+            {
+                for (int i = 0; i < 250; i++)
+                {
+                    var spot = new Vector3Int(random.Next(-6, 22), random.Next(8, 20), random.Next(-6, 22));
+                    if (random.Next(8) == 0 && world.GetBlock(spot) == Blocks.Stone)
+                        world.RemoveVoxels(new[] { spot * CarvedBlock.Size + new Vector3Int(random.Next(16), random.Next(2) * 15, random.Next(16)) }, new Dictionary<ushort, int>());
+                    else world.SetBlock(spot, kinds[random.Next(kinds.Length)]);
+                }
+                Dictionary<Vector3Int, (int Sky, int Glow)> right = SlowLight(world, new Vector3Int(-16, 8, -16), new Vector3Int(31, 21, 31));
+                for (int x = 0; x < Chunk.Size; x++)
+                for (int z = 0; z < Chunk.Size; z++)
+                for (int y = 8; y <= 21; y++)
+                {
+                    var p = new Vector3Int(x, y, z);
+                    Assert.AreEqual(right[p], (world.Light.SkyAt(p), world.Light.GlowAt(p)), $"{p} in round {round}");
+                }
+            }
+        }
+
+        [Test]
+        public void Light_IsTheSameInAnyOrder()
+        {
+            var worlds = new VoxelWorld[2];
+            for (int i = 0; i < 2; i++)
+            {
+                worlds[i] = new VoxelWorld(LandGenerator.Create(LandGenerator.Latest, 7, Biome.All).Generate);
+                for (int k = 0; k < 9; k++)
+                {
+                    int place = i == 0 ? k : 8 - k;
+                    worlds[i].Light.Prepare(new Vector2Int(place % 3, place / 3));
+                }
+            }
+            int lit = 0, dark = 0;
+            for (int x = 0; x < 48; x++)
+            for (int z = 0; z < 48; z++)
+            for (int y = 0; y < 260; y++)
+            {
+                var p = new Vector3Int(x, y, z);
+                int level = worlds[0].Light.At(p);
+                Assert.AreEqual(level, worlds[1].Light.At(p), $"{p}");
+                if (worlds[0].GetBlock(p) != Blocks.Air || y > 160) continue;
+                if (level > 7) lit++;
+                if (level == 0) dark++;
+            }
+            Assert.Greater(lit, 0, "nothing lights up the caves");
+            Assert.Greater(dark, 1000, "the caves aren't dark");
+        }
+
+        [Test]
+        public void Light_FadesWithEveryBlockAndIsDrawn()
+        {
+            VoxelWorld world = FlatWorld();
+            for (int x = -40; x < 56; x++)
+            for (int z = -40; z < 56; z++) world.SetBlock(new Vector3Int(x, 14, z), Blocks.Stone);
+            world.Light.Prepare(Vector2Int.zero);
+            var spot = new Vector3Int(8, 10, 8);
+            Assert.AreEqual(0, world.Light.At(spot));
+            Assert.AreEqual(Lighting.Full, world.Light.SkyAt(new Vector3Int(8, 15, 8)));
+
+            world.SetBlock(spot, Blocks.Torch);
+            Assert.AreEqual(14, world.Light.At(spot));
+            Assert.AreEqual(11, world.Light.GlowAt(spot + new Vector3Int(2, 0, 1)));
+            // On across the border, and all gone again with the torch.
+            Assert.AreEqual(4, world.Light.GlowAt(spot + new Vector3Int(10, 0, 0)));
+
+            var mesh = new MeshData();
+            ChunkMesher.Build(world, new BlockLooks(), Vector2Int.zero, mesh);
+            Assert.AreEqual(mesh.Vertices.Count, mesh.Colors.Count);
+            int CornerAt(Vector3 place, Vector3 normal) => Enumerable.Range(0, mesh.Vertices.Count).First(i => mesh.Vertices[i] == place && mesh.Normals[i] == normal);
+            Color32 near = mesh.Colors[CornerAt(new Vector3(8f, 10f, 8f), Vector3.up)], far = mesh.Colors[CornerAt(new Vector3(2f, 10f, 8f), Vector3.up)];
+            Color32 roof = mesh.Colors[CornerAt(new Vector3(8f, 15f, 8f), Vector3.up)];
+            Assert.Greater(near.g, far.g);
+            Assert.AreEqual(0, near.r);
+            Assert.AreEqual(255, roof.r);
+
+            world.SetBlock(spot, Blocks.Air);
+            for (int x = -15; x < 31; x++) Assert.AreEqual(0, world.Light.At(new Vector3Int(x, 10, 8)));
+        }
+
+        [Test]
+        public void Torches_HoldOnToWallsAndFallWithThem()
+        {
+            VoxelWorld world = FlatWorld();
+            Vector3Int wall = new Vector3Int(3, 12, 3), onWall = new Vector3Int(4, 12, 3), onGround = new Vector3Int(8, 10, 8);
+            world.SetBlock(wall, Blocks.Stone);
+            world.SetBlock(onWall, Blocks.Torch);
+            world.SetBlock(onGround, Blocks.Torch);
+            Assert.AreEqual(3, world.TorchHolder(onWall));
+            Assert.AreEqual(1, world.TorchHolder(onGround));
+
+            // It can be aimed at and walked through.
+            Assert.IsTrue(VoxelPhysics.Raycast(world, new Vector3(8.5f, 10.4f, 5f), Vector3.forward, 5f, out VoxelHit hit));
+            Assert.AreEqual(Blocks.Torch, hit.Id);
+            Assert.IsTrue(Blocks.Get(Blocks.Torch).Mineable);
+            Assert.IsTrue(VoxelPhysics.IsFree(world, BodyAt(8.5f, 10.01f, 8.5f)));
+
+            world.SetBlock(wall, Blocks.Air);
+            Assert.AreEqual(Blocks.Air, world.GetBlock(onWall));
+            Assert.AreEqual(1, world.Drops.All.Count);
+            Assert.AreEqual(Blocks.Torch, world.Drops.All[0].Stack.Id);
+            world.SetBlock(onGround + Vector3Int.down, Blocks.Air);
+            Assert.AreEqual(Blocks.Air, world.GetBlock(onGround));
+        }
+
+        // Monsters
+
+        /// <summary>A wide, low hall without any light, 4 blocks high.</summary>
+        static VoxelWorld DarkHall()
+        {
+            var world = new VoxelWorld((chunk, coord) =>
+            {
+                for (int y = 0; y < 30; y++)
+                for (int z = 0; z < Chunk.Size; z++)
+                for (int x = 0; x < Chunk.Size; x++)
+                    if (y < 10 || y > 13) chunk[x, y, z] = Blocks.Stone;
+            });
+            for (int z = -4; z <= 4; z++)
+            for (int x = -4; x <= 4; x++) world.Light.Prepare(new Vector2Int(x, z));
+            return world;
+        }
+
+        static void RunMonsters(Monsters monsters, Bounds player, float seconds, System.Action each = null)
+        {
+            for (int i = 0; i < seconds * 50f; i++)
+            {
+                monsters.Tick(0.02f, player, player.center + Vector3.up * 0.7f);
+                each?.Invoke();
+            }
+        }
+
+        [Test]
+        public void Monsters_AppearOnlyWhereItIsDarkEnough()
+        {
+            VoxelWorld world = DarkHall();
+            // Torches light up one half of the hall.
+            for (int x = -60; x <= 60; x += 6)
+            for (int z = 4; z <= 60; z += 6) world.SetBlock(new Vector3Int(x, 10, z), Blocks.Torch);
+            var player = BodyAt(0.5f, 10.01f, 0.5f);
+            var known = new HashSet<Monster>();
+            for (int seed = 0; seed < 8; seed++)
+            {
+                var monsters = new Monsters(world, new System.Random(seed));
+                RunMonsters(monsters, player, 40f, () =>
+                {
+                    Assert.LessOrEqual(monsters.All.Count, Monsters.Most);
+                    foreach (Monster monster in monsters.All)
+                    {
+                        if (!known.Add(monster)) continue;
+                        Assert.LessOrEqual(world.Light.At(Vector3Int.FloorToInt(monster.Position)), monster.Breed.MostLight, monster.Kind.Name);
+                        Assert.Greater((monster.Position - player.center).magnitude, Monsters.Nearest - 2f);
+                    }
+                });
+            }
+            Assert.Greater(known.Count(monster => monster.Position.z < 0f), 20);
+            foreach (MonsterKind kind in MonsterKind.All) Assert.IsTrue(known.Any(monster => monster.Kind == kind), kind.Name);
+        }
+
+        [Test]
+        public void Monsters_StayAwayFromLitPlacesAndDaylight()
+        {
+            // Everything in reach is lit by the sky here, or by torches in the hall.
+            VoxelWorld field = FlatWorld(), hall = DarkHall();
+            for (int z = -4; z <= 4; z++)
+            for (int x = -4; x <= 4; x++) field.Light.Prepare(new Vector2Int(x, z));
+            for (int x = -60; x <= 60; x += 4)
+            for (int z = -60; z <= 60; z += 4) hall.SetBlock(new Vector3Int(x, 10, z), Blocks.Torch);
+            foreach (VoxelWorld world in new[] { field, hall })
+            {
+                var monsters = new Monsters(world, new System.Random(2));
+                RunMonsters(monsters, BodyAt(0.5f, 10.01f, 0.5f), 60f, () => Assert.AreEqual(0, monsters.All.Count));
+            }
+
+            var burning = new Monsters(field, new System.Random(1));
+            int died = 0;
+            burning.Died += _ => died++;
+            Monster ghoul = burning.Add(MonsterKind.Ghoul, new Vector3(20.5f, 10.01f, 0.5f));
+            RunMonsters(burning, BodyAt(0.5f, 10.01f, 0.5f), 10f);
+            Assert.IsFalse(ghoul.IsAlive);
+            Assert.AreEqual(1, died);
+            Assert.AreEqual(0, burning.All.Count);
+        }
+
+        [Test]
+        public void Monsters_HuntThePlayerAndHitThem()
+        {
+            foreach (MonsterKind kind in MonsterKind.All)
+            {
+                VoxelWorld world = DarkHall();
+                // A wall between them, with a way around it.
+                for (int x = -3; x <= 3; x++)
+                for (int y = 10; y < 12; y++) world.SetBlock(new Vector3Int(x, y, 5), Blocks.Stone);
+                var monsters = new Monsters(world, new System.Random(4));
+                int struck = 0;
+                Bounds player = BodyAt(0.5f, 10.01f, 0.5f);
+                Monster hunter = monsters.Add(kind, new Vector3(0.5f, 10.01f, 9.5f));
+                monsters.Struck += monster =>
+                {
+                    if (monster != hunter) return;
+                    struck++;
+                    Assert.Less(FlatDistance(monster.Position, player.center), 2.2f, kind.Name);
+                };
+                // It can't see them from there, but a hit tells it where they are.
+                monsters.Hit(hunter, 1, player.center);
+                RunMonsters(monsters, player, 12f);
+                Assert.IsTrue(hunter.Hunting, kind.Name);
+                Assert.Greater(struck, 2, kind.Name);
+                Assert.Less(struck, 20, kind.Name);
+                Assert.IsTrue(VoxelPhysics.IsFree(world, hunter.Box), kind.Name);
+            }
+        }
+
+        [Test]
+        public void Monsters_NoticeThePlayerAndGiveUpWithoutThem()
+        {
+            VoxelWorld world = DarkHall();
+            var monsters = new Monsters(world, new System.Random(1));
+            int noticed = 0;
+            Monster ghoul = monsters.Add(MonsterKind.Ghoul, new Vector3(0.5f, 10.01f, 12.5f));
+            monsters.Noticed += monster => noticed += monster == ghoul ? 1 : 0;
+            RunMonsters(monsters, BodyAt(0.5f, 10.01f, 0.5f), 1f);
+            Assert.AreEqual(1, noticed);
+            Assert.IsTrue(ghoul.Hunting);
+            Assert.Less(ghoul.Position.z, 12f);
+            // The player is behind solid rock now.
+            RunMonsters(monsters, BodyAt(0.5f, 20.01f, 0.5f), 12f);
+            Assert.IsFalse(ghoul.Hunting);
+        }
+
+        [Test]
+        public void Paths_LeadAroundWallsUpStepsAndPastLava()
+        {
+            VoxelWorld world = FlatWorld();
+            // A wall with one gap, a channel of lava with a step beside it, and a platform one block up.
+            for (int x = -40; x <= 40; x++)
+            for (int y = 10; y < 13; y++)
+                if (x != 6) world.SetBlock(new Vector3Int(x, y, 4), Blocks.Stone);
+            for (int x = -40; x <= 40; x++) if (x != -7) world.SetBlock(new Vector3Int(x, 9, 7), Blocks.Lava);
+            for (int x = -3; x <= 3; x++)
+            for (int z = 10; z <= 13; z++) world.SetBlock(new Vector3Int(x, 10, z), Blocks.Stone);
+            Vector3Int start = new Vector3Int(0, 10, 0), goal = new Vector3Int(0, 11, 12);
+            var steps = new List<Vector3Int>();
+            new Paths(world).Find(start, goal, 2, steps);
+            Assert.AreEqual(goal, steps[steps.Count - 1]);
+            CollectionAssert.Contains(steps, new Vector3Int(6, 10, 4));
+            CollectionAssert.Contains(steps, new Vector3Int(-7, 10, 7));
+            Vector3Int last = start;
+            foreach (Vector3Int step in steps)
+            {
+                Vector3Int by = step - last;
+                Assert.IsTrue(Mathf.Abs(by.x) <= 1 && Mathf.Abs(by.y) <= 1 && Mathf.Abs(by.z) <= 1, $"{last} to {step}");
+                Assert.IsTrue(world.IsSolid(step.x, step.y - 1, step.z) && !world.IsSolid(step.x, step.y, step.z) && !world.IsSolid(step.x, step.y + 1, step.z));
+                last = step;
+            }
+
+            // Out of reach, it ends right below.
+            for (int y = 10; y < 14; y++) world.SetBlock(new Vector3Int(-3, y, 0), Blocks.Stone);
+            new Paths(world).Find(start, new Vector3Int(-3, 14, 0), 2, steps);
+            Assert.LessOrEqual((steps[steps.Count - 1] - new Vector3Int(-3, 10, 0)).sqrMagnitude, 2);
+        }
+
+        [Test]
+        public void Monsters_CanBeAimedAtAndBeaten()
+        {
+            var monsters = new Monsters(DarkHall(), new System.Random(1));
+            Monster ghoul = monsters.Add(MonsterKind.Ghoul, new Vector3(0.5f, 10.01f, 3.5f));
+            Vector3 eyes = new Vector3(0.5f, 11.6f, 0.5f);
+            Assert.AreSame(ghoul, monsters.Find(eyes, Vector3.forward, 5f));
+            Assert.IsNull(monsters.Find(eyes, Vector3.forward, 2f));
+            Assert.IsNull(monsters.Find(eyes, Vector3.right, 5f));
+            Assert.IsNull(monsters.Find(eyes, Vector3.back, 5f));
+
+            int damage = Blocks.Get(Blocks.IronAxe).Damage, hits = 0;
+            Assert.Greater(damage, Blocks.Get(Blocks.Air).Damage);
+            // Only so fast, however quick the clicks are.
+            Assert.IsTrue(monsters.Hit(ghoul, damage, eyes));
+            Assert.IsFalse(monsters.Hit(ghoul, damage, eyes));
+            Assert.AreEqual(MonsterKind.Ghoul.Health - damage, ghoul.Health);
+            float before = ghoul.Position.z;
+            RunMonsters(monsters, BodyAt(0.5f, 10.01f, 0.5f), 0.2f);
+            Assert.Greater(ghoul.Position.z, before + 0.3f);
+            while (ghoul.IsAlive && hits++ < 20)
+            {
+                RunMonsters(monsters, BodyAt(0.5f, 10.01f, 0.5f), 0.5f);
+                monsters.Hit(ghoul, damage, eyes);
+            }
+            Assert.IsFalse(ghoul.IsAlive);
+            Assert.IsNull(monsters.Find(eyes, Vector3.forward, 5f));
+            RunMonsters(monsters, BodyAt(0.5f, 10.01f, 0.5f), 1f);
+            Assert.IsFalse(monsters.All.Contains(ghoul));
+        }
+
+        /// <summary>A torch held close shouldn't matter to a real cave, so this looks at one from the outside.</summary>
+        [Test]
+        public void Monsters_LiveInRealCaves()
+        {
+            var world = new VoxelWorld(LandGenerator.Create(LandGenerator.Latest, 3, Biome.All).Generate);
+            // The nearest open floor far below the start.
+            Vector3Int floor = default;
+            for (int i = 0; i < 4000 && floor == default; i++)
+            {
+                var p = new Vector3Int(i % 63 - 31, 60 + i * 7 % 50, i * 31 % 63 - 31);
+                if (world.GetBlock(p) == Blocks.Air && world.GetBlock(p + Vector3Int.up) == Blocks.Air && world.IsSolid(p.x, p.y - 1, p.z)) floor = p;
+            }
+            Assert.AreNotEqual(default(Vector3Int), floor);
+            Vector2Int chunk = VoxelWorld.ChunkOf(floor.x, floor.z);
+            for (int z = -3; z <= 3; z++)
+            for (int x = -3; x <= 3; x++) world.Light.Prepare(chunk + new Vector2Int(x, z));
+            var monsters = new Monsters(world, new System.Random(3));
+            var known = new HashSet<Monster>();
+            RunMonsters(monsters, BodyAt(floor.x + 0.5f, floor.y + 0.01f, floor.z + 0.5f), 90f, () =>
+            {
+                foreach (Monster monster in monsters.All)
+                {
+                    known.Add(monster);
+                    Assert.IsTrue(VoxelPhysics.IsFree(world, monster.Box), monster.Kind.Name);
+                }
+            });
+            Assert.Greater(known.Count, 4);
+        }
+
+        [Test]
+        public void Health_GoesDownAndComesBackAfterAWhile()
+        {
+            var health = new Health();
+            int hurt = 0, died = 0;
+            health.Hurt += () => hurt++;
+            health.Died += () => died++;
+            Assert.IsTrue(health.Take(6));
+            Assert.IsFalse(health.Take(6));
+            Assert.AreEqual(Health.Most - 6, health.Now);
+            for (int i = 0; i < 50; i++) health.Tick(0.1f);
+            Assert.AreEqual(Health.Most - 6, health.Now);
+            for (int i = 0; i < 400; i++) health.Tick(0.1f);
+            Assert.AreEqual(Health.Most, health.Now);
+            Assert.IsTrue(health.Take(50));
+            Assert.AreEqual((0, 1, 1), (health.Now, hurt, died));
+            Assert.IsFalse(health.Take(1));
+            health.Reset();
+            Assert.AreEqual(Health.Most, health.Now);
         }
     }
 

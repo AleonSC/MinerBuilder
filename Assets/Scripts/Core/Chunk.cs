@@ -64,6 +64,9 @@ namespace MinerBuilder
             }
         }
 
+        /// <summary>The block at a place counted through: x first, then z, then y.</summary>
+        internal ushort At(int index) => index < blocks.Length ? blocks[index] : Blocks.Air;
+
         /// <summary>The look picked for one block. See <see cref="BlockLooks"/> for what the number means.</summary>
         public byte GetLook(int x, int y, int z)
         {

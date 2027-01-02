@@ -35,7 +35,7 @@ namespace MinerBuilder
             Show(atlas.Texture, ChunkMesher.TileRect(look.Top), ChunkMesher.TileRect(look.Side));
             BlockType type = Blocks.Get(block);
             flat = type.IsPicture;
-            if (!type.IsPipe && !type.IsBits) return;
+            if (!type.IsPipe && !type.IsBits && !type.IsTorch) return;
             if (before != null && shapeLook == look && shapeBlock == block)
             {
                 shape = before;
@@ -47,6 +47,11 @@ namespace MinerBuilder
             if (type.IsBits)
             {
                 ChunkMesher.AddBits(shape, look);
+                return;
+            }
+            if (type.IsTorch)
+            {
+                ChunkMesher.AddShape(shape, TorchShapes.Get(1), look);
                 return;
             }
             // A straight piece with a ring at both ends.

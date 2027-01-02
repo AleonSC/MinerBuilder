@@ -18,6 +18,7 @@ namespace MinerBuilder
 
         public PipeNetwork Pipes { get; }
         public ItemDrops Drops { get; }
+        public Lighting Light { get; }
         /// <summary>Every machine that was ever used, as of the last tick.</summary>
         public IReadOnlyList<(Vector3Int Position, Machine Machine)> Machines => machines;
 
@@ -32,6 +33,9 @@ namespace MinerBuilder
             this.generate = generate;
             Pipes = new PipeNetwork(this);
             Drops = new ItemDrops(this);
+            Light = new Lighting(this);
+            // The first to hear of it, so everyone after this finds the new light.
+            BlockChanged += Light.Update;
         }
 
         /// <summary>Runs all pipes and machines.</summary>
@@ -91,8 +95,32 @@ namespace MinerBuilder
             chunk.SetLook(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask, look);
             unsaved.Add(coord);
             BlockChanged?.Invoke(p);
-            if (id == Blocks.Air) LetLiquidIn(p);
+            if (id == Blocks.Air)
+            {
+                LetTorchesFall(p);
+                LetLiquidIn(p);
+            }
             return true;
+        }
+
+        /// <summary>The side a torch is held from: 1 for the ground below, 2 to 5 for a wall, or -1 for nothing at all.</summary>
+        public int TorchHolder(Vector3Int p)
+        {
+            for (int side = 1; side < 6; side++)
+                if (Blocks.Get(GetBlock(p + ChunkMesher.Directions[side])).Opaque) return side;
+            return -1;
+        }
+
+        /// <summary>Drops the torches that were held by a block that is gone.</summary>
+        void LetTorchesFall(Vector3Int p)
+        {
+            foreach (Vector3Int side in ChunkMesher.Directions)
+            {
+                Vector3Int torch = p + side;
+                if (GetBlock(torch) != Blocks.Torch || TorchHolder(torch) >= 0) continue;
+                SetBlock(torch, Blocks.Air);
+                Drops.Add(new ItemStack(Blocks.Torch, 1), torch + new Vector3(0.5f, 0.3f, 0.5f), Vector3.zero);
+            }
         }
 
         /// <summary>
@@ -178,11 +206,12 @@ namespace MinerBuilder
             return pipeShapes.Frame(joined, ends, GetPipe(p).Pulls & ends, Blocks.Get(GetBlock(p)).IsSorter);
         }
 
-        /// <summary>The voxels to touch and aim at, or null if the block is a full cube or air.</summary>
+        /// <summary>The voxels to touch or aim at, or null if the block is a full cube or air.</summary>
         public CarvedBlock GetShape(Vector3Int p)
         {
             ushort id = GetBlock(p);
             if (id == Blocks.Carved) return GetCarved(p);
+            if (Blocks.Get(id).IsTorch) return TorchShapes.Get(TorchHolder(p));
             if (!Blocks.Get(id).IsPipe) return null;
             JoinedSides(p, out int joined, out int ends);
             return pipeShapes.Body(joined, ends, GetPipe(p).Pulls & ends, Blocks.Get(id).IsSorter);
@@ -316,7 +345,9 @@ namespace MinerBuilder
             GetChunk(coord).SetCarved(p.x & Chunk.Mask, p.y, p.z & Chunk.Mask, carved);
             unsaved.Add(coord);
             BlockChanged?.Invoke(p);
-            if (GetBlock(p) == Blocks.Air) LetLiquidIn(p);
+            if (GetBlock(p) != Blocks.Air) return;
+            LetTorchesFall(p);
+            LetLiquidIn(p);
         }
 
         static void AddTo(Dictionary<ushort, int> counts, ushort id, int amount)

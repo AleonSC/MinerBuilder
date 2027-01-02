@@ -18,11 +18,11 @@ namespace MinerBuilder
 
         public IReadOnlyList<string> Pictures => pictures;
 
-        public AnimalModels()
+        public AnimalModels(IReadOnlyList<AnimalKind> kinds)
         {
-            foreach (AnimalKind kind in AnimalKind.All) pictures.AddRange(kind.Pictures);
+            foreach (AnimalKind kind in kinds) pictures.AddRange(kind.Pictures);
             int first = 0;
-            foreach (AnimalKind kind in AnimalKind.All)
+            foreach (AnimalKind kind in kinds)
             {
                 for (int i = 0; i < kind.Pictures.Length; i++)
                     models.Add((kind, i), System.Array.ConvertAll(kind.Parts, part => Build(part, first + i)));
@@ -67,21 +67,24 @@ namespace MinerBuilder
             return mesh;
         }
 
-        /// <summary>Adds an animal, with its feet at a place.</summary>
+        /// <summary>Adds an animal, with its feet at a place and in the light that the mesh has now.</summary>
         public void Add(MeshData into, Animal animal, Vector3 feet)
         {
             AnimalKind kind = animal.Kind;
             MeshData[] model = models[(kind, animal.Picture)];
             float pace = Mathf.Clamp01(animal.Speed / kind.WalkSpeed);
             float step = animal.Walked / kind.Stride * Mathf.PI * 2f;
+            Color32 light = into.Light;
             feet.y += Mathf.Abs(Mathf.Sin(step / 2f)) * kind.Hop * pace;
             for (int i = 0; i < model.Length; i++)
             {
                 AnimalPart part = kind.Parts[i];
                 bool spread = part.Motion == PartMotion.RightWing || part.Motion == PartMotion.LeftWing;
                 if (animal.Flying ? part.Motion == PartMotion.FoldedWing : spread && kind.Way == AnimalWay.Perches) continue;
+                into.Light = part.Shines ? new Color32(light.r, light.g, light.b, 255) : light;
                 Append(into, model[i], feet, part.Pivot * Pixel, TurnOf(part.Motion, animal, step, pace), animal.Lean, animal.Yaw);
             }
+            into.Light = light;
         }
 
         /// <summary>How far a part is turned right now, in degrees around each axis.</summary>
@@ -100,6 +103,9 @@ namespace MinerBuilder
                 case PartMotion.OtherLeg when animal.Flying: return new Vector3(75f, 0f, 0f);
                 case PartMotion.Leg: return new Vector3(swing * 32f, 0f, 0f);
                 case PartMotion.OtherLeg: return new Vector3(swing * -32f, 0f, 0f);
+                // Out in front while it fights, and down with a blow.
+                case PartMotion.Arm: return new Vector3(Mathf.Lerp(swing * -32f, Mathf.Sin(animal.Age * 2.5f) * 6f - 85f, animal.Raise) + animal.Blow * 50f, 0f, 0f);
+                case PartMotion.OtherArm: return new Vector3(Mathf.Lerp(swing * 32f, Mathf.Sin(animal.Age * 2.5f + 1f) * 6f - 85f, animal.Raise) + animal.Blow * 50f, 0f, 0f);
                 case PartMotion.RightWing: return new Vector3(0f, 0f, wing);
                 case PartMotion.LeftWing: return new Vector3(0f, 0f, -wing);
                 default: return Vector3.zero;
@@ -127,6 +133,7 @@ namespace MinerBuilder
             foreach (Vector3 vertex in part.Vertices) into.Vertices.Add(feet + Face(pivot + Turn(vertex)));
             foreach (Vector3 normal in part.Normals) into.Normals.Add(Face(Turn(normal)));
             into.Uvs.AddRange(part.Uvs);
+            for (int i = 0; i < part.Vertices.Count; i++) into.Colors.Add(into.Light);
             foreach (int corner in part.Triangles) into.Triangles.Add(first + corner);
         }
 

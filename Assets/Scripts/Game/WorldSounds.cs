@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace MinerBuilder
 {
-    /// <summary>The sounds that go with being in the world: footsteps, splashes, pickups, running machines, wind, birds and caves.</summary>
+    /// <summary>The sounds that go with being in the world: footsteps, splashes, pickups, running machines, wind, birds, caves and lava.</summary>
     public sealed class WorldSounds : MonoBehaviour
     {
         const float StepLength = 2.1f;
@@ -12,6 +12,7 @@ namespace MinerBuilder
         // How far below the surface the wind starts to fade, and where only the cave is left.
         const float CaveStart = 7f, CaveEnd = 14f;
         const float FadePerSecond = 1.5f;
+        const float LavaDistance = 48f, LavaInterval = 0.25f;
 
         sealed class MachineLoop
         {
@@ -26,15 +27,17 @@ namespace MinerBuilder
         // One for each kind of machine. It sits at the nearest one that is running.
         readonly Dictionary<ushort, MachineLoop> machineLoops = new Dictionary<ushort, MachineLoop>();
         readonly WaterSounds water = new WaterSounds();
-        AudioSource wind, cave;
+        AudioSource wind, cave, lava;
         Vector3 lastSpot;
         float walked;
-        float nextBird;
+        float nextBird, nextLook;
+        bool nearLava;
 
         void Start()
         {
             wind = Sounds.AddLoop("wind_loop", transform, inWorld: false);
             cave = Sounds.AddLoop("cave_loop", transform, inWorld: false);
+            lava = Sounds.AddLoop("lava_loop", transform, inWorld: true);
             for (ushort id = 0; id < Blocks.Count; id++)
             {
                 if (!Blocks.Get(id).IsMachine) continue;
@@ -44,6 +47,8 @@ namespace MinerBuilder
             lastSpot = player.transform.position;
             nextBird = Random.Range(4f, 12f);
             player.Landed += OnLanded;
+            player.Health.Hurt += OnHurt;
+            player.Health.Died += OnHurt;
             worldView.World.Drops.PickedUp += OnPickedUp;
             worldView.World.Drops.Splashed += OnSplashed;
             worldView.World.Drops.Burned += OnBurned;
@@ -52,6 +57,8 @@ namespace MinerBuilder
         void OnDestroy()
         {
             player.Landed -= OnLanded;
+            player.Health.Hurt -= OnHurt;
+            player.Health.Died -= OnHurt;
             worldView.World.Drops.PickedUp -= OnPickedUp;
             worldView.World.Drops.Splashed -= OnSplashed;
             worldView.World.Drops.Burned -= OnBurned;
@@ -104,6 +111,8 @@ namespace MinerBuilder
             if (ground != Blocks.Air) Sounds.Play($"{Blocks.Get(ground).Sound}_{what}", volume, pitch);
         }
 
+        void OnHurt() => Sounds.Play("player_hurt");
+
         void OnPickedUp() => Sounds.Play("pickup");
 
         void OnSplashed(Vector3 position) => Sounds.PlayAt("water_splash", position, 0.35f, 1.5f);
@@ -136,12 +145,27 @@ namespace MinerBuilder
             float under = Mathf.InverseLerp(CaveStart, CaveEnd, depth);
             Fade(wind, 1f - under);
             Fade(cave, under);
+            Bubble(spot);
 
             nextBird -= Time.deltaTime;
             if (nextBird > 0f) return;
             nextBird = Random.Range(8f, 25f);
             Vector2 away = Random.insideUnitCircle.normalized * Random.Range(6f, 15f);
             if (under == 0f) Sounds.PlayAt("bird", spot + new Vector3(away.x, 6f, away.y));
+        }
+
+        /// <summary>Lets the nearest lava bubble.</summary>
+        void Bubble(Vector3 spot)
+        {
+            if (lava == null) return;
+            nextLook -= Time.deltaTime;
+            if (nextLook <= 0f)
+            {
+                nextLook = LavaInterval;
+                nearLava = worldView.TryFindLava(spot, LavaDistance, out Vector3 place);
+                if (nearLava) lava.transform.position = place;
+            }
+            Fade(lava, nearLava ? 0.8f : 0f);
         }
 
         static void Fade(AudioSource source, float volume)

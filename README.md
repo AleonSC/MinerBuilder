@@ -8,7 +8,7 @@ Open the folder in Unity Hub and press Play. The game starts in the main menu, w
 |---|---|
 | WASD, Shift, Space | Move, sprint, jump |
 | Space, Left Ctrl in water | Swim up, dive |
-| Hold left mouse | Mine |
+| Hold left mouse | Mine, or hit a monster |
 | Right mouse | Place, open a crafting table, chest, machine or sorting pipe, or switch a pipe's end |
 | 1-9 or scroll | Pick a hotbar slot |
 | E or I | Inventory and crafting |
@@ -23,6 +23,7 @@ Open the folder in Unity Hub and press Play. The game starts in the main menu, w
 2. Press E. Turn logs into planks, and 4 planks into a crafting table.
 3. Place the table and right-click it. Make sticks, then a wooden pickaxe.
 4. Mine 3 stone for a stone pickaxe and 8 for a furnace. Smelt iron ore for iron tools.
+5. Make torches from coal ore and sticks before you go into a cave.
 
 ## Regions
 
@@ -48,11 +49,46 @@ Worlds from before regions or water keep their old terrain. Make a new world to 
 | Chests | In some of the mines' dead ends, with coal ore, iron, planks and now and then an iron tool. Deep mines have more |
 | Lava | In lakes, more than 25 blocks below the lowest ground, and in every cave near bedrock |
 
-- It gets darker the deeper you go. Lava lights up the cave around it.
-- Lava burns anything you drop in it. It slows you down but doesn't hurt you, because there is no health yet. Hold Space to get out.
+- It is pitch dark down there, and monsters live in the dark. Bring torches.
+- Lava burns anything you drop in it. It hurts you and slows you down. Hold Space to get out.
 - Dig next to lava and it runs in and down, like water. Where the two meet they turn to stone.
 
 Only new worlds have these. Older ones keep the ground they started with: those from before deep mines have smaller mines.
+
+## Light
+
+Every open block has a light level from 0 to 15, which goes down by 1 with each block away from the light. It works in all worlds, also older ones.
+
+| Light | Level |
+|---|---|
+| Daylight | 15 under the open sky. It spreads into caves from there |
+| Lava | 15 |
+| Torch | 14 |
+
+- Torches stand on the ground or hang on a wall. They fall down when that goes away, and you can walk through them.
+- Blocks stop light. Leaves and water only dim it.
+- It is always day for now.
+
+## Monsters
+
+Monsters appear out of sight wherever it is dark enough for them, 12 to 40 blocks away from you.
+
+| Monster | Light level | Health | Hits for | |
+|---|---|---|---|---|
+| Crawler | 7 or less | 8 | 2 | Quick, often in groups |
+| Ghoul | 4 or less | 16 | 3 | Keeps coming, a bit slower than you walk |
+| Brute | 2 or less, and only far below | 30 | 6 | Slow |
+
+- **Keep them away:** light up a place with torches. Ones that are already there don't mind.
+- **Fight:** left-click them. Axes hit hardest, then pickaxes, then shovels, and better materials hit harder. Each hit uses up the tool a little.
+- **Run:** they find their way around walls, but lose you after a few seconds out of sight. Daylight burns them.
+- They drop nothing and aren't saved.
+
+## Health
+
+The red bar above the hotbar is your health, 20 points. Monsters and lava take it away. It comes back by itself after 8 seconds without getting hurt.
+
+If you die you wake up where the world began, with everything you carried. Falling and staying under water don't hurt.
 
 ## Water
 
@@ -109,6 +145,7 @@ Click a recipe on the right to lay it out, then click the result. Shift + click 
 | 8 pipes | 2 stone | No |
 | 4 sorting pipes | 4 pipes and 1 iron | Yes |
 | Crusher | 4 iron and 1 stone | Yes |
+| 4 torches | 1 coal ore and 1 stick | No |
 
 ## Tools
 
@@ -204,7 +241,7 @@ Your looks are saved as PNGs in `Looks/<block name>` inside Unity's [persistent 
 
 ## Sounds
 
-Steps, mining and placing sound like the material: stone, wood, soil, sand, leaves or metal. Machines can be heard from up to 24 blocks away. Water splashes when you or anything you throw falls in, and when you swim, wade or climb out. There is wind and birdsong outside, and dripping deep underground. Lava bubbles, and hisses when it burns something.
+Steps, mining and placing sound like the material: stone, wood, soil, sand, leaves or metal. Machines can be heard from up to 24 blocks away. Water splashes when you or anything you throw falls in, and when you swim, wade or climb out. There is wind and birdsong outside, and dripping deep underground. Lava bubbles, and hisses when it burns something. Monsters growl when they see you.
 
 The volume slider is in the main menu and the pause menu.
 
@@ -228,9 +265,10 @@ Worlds are 384 blocks tall: at least 120 blocks of ground down to bedrock, and a
 
 - `Assets/Scripts/Core`: world data, terrain, meshing, collision, inventory, crafting, drops. No scene objects, covered by `Assets/Tests`.
 - `Assets/Scripts/Game`: the components in the scene (world, player, mining and placing, breaking effects, screens).
+- `Assets/Shaders`: `Block.shader` draws everything in the world with its light levels.
 - `Assets/Resources/Blocks`: one folder per built-in style, each with one 16x16 PNG per block texture.
 - `Assets/Resources/Items`: one 16x16 PNG per item that isn't a block, and `hand.png` for the player's arm.
-- `Assets/Resources/Animals`: one 64x64 PNG for each look of an animal.
+- `Assets/Resources/Animals` and `Monsters`: one 64x64 PNG for each look of an animal or a monster.
 - `Assets/Resources/Sounds`: every sound as a WAV file.
 
 **Change the land:** each region in `Landscape.cs` has its low ground in `BaseHeight`, its water in `AddWater`, its cliffs in `AddCliffs`, `Inside` and `IsRock`, its surface in `FillColumn` and its trees in `TreeChance` and `PlaceTree`. Saves hold only changed chunks, so once people have worlds they care about, add a new generator and raise `LandGenerator.Latest` instead. Worlds from before regions keep the one in `TerrainGenerator.cs` that way, and those from before caves or deep mines get `Landscape` without them.
@@ -251,6 +289,10 @@ Biomes only show up in worlds made by `TerrainGenerator`. New worlds get the reg
 
 **Add an animal:** define it in `AnimalKind.cs` with where it lives, how it moves and the boxes it is made of, and add it to `AnimalKind.All`. Then add its PNGs to `Animals`, with the same import settings as the others. `AnimalPart.Picture` says where each box has its faces on them. How many there are around the player is `Most`, for each kind and in `Animals.cs` for all together.
 
+**Add a monster:** define it in `MonsterKind.cs`, which works like `AnimalKind.cs` and also says how dark it has to be, and add it to `MonsterKind.All`. Then add its PNG to `Monsters`. How many there are at once and how they fight is at the top of `Monsters.cs`.
+
+**Add a light:** pass `glow:` with its level in its `Define` line in `Blocks.cs`.
+
 **Add a recipe:** add a line to `Recipe.All`. It shows up in the recipe book by itself.
 
 **Add something a machine makes:** add a line to `Process.All`.
@@ -264,5 +306,7 @@ Biomes only show up in worlds made by `TerrainGenerator`. New worlds get the reg
 ## Where later features plug in
 
 - **Power or bigger machines:** `VoxelWorld.Tick` runs everything that works by itself, and `Machine.Burn` is where fuel is used.
-- **Health:** `VoxelPhysics.LavaDepth` says how deep the player is in lava.
-- **Hunting:** `Animals` in `Animals.cs` has every animal with its `Box` to aim at, and `VoxelWorld.Drops.Add` puts something on the ground.
+- **Night:** daylight is its own kind of light in `Lighting.cs`. Dimming it in `Lighting.At` and in `Block.shader` brings monsters to the surface.
+- **Falls, drowning, food:** `Health.Take` in `PlayerController` hurts the player, and `PlayerController.Landed` has the speed of a fall.
+- **Loot:** `Monsters.Died` says where a monster died, and `VoxelWorld.Drops.Add` puts something on the ground.
+- **Hunting:** `Animals` in `Animals.cs` has every animal with its `Box` to aim at.

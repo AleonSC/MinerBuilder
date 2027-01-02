@@ -543,6 +543,7 @@ MonoBehaviour:
   worldView: {fileID: 600000002}
   player: {fileID: 700000003}
   head: {fileID: 330585546}
+  monsterView: {fileID: 1900000002}
   outlineMaterial: {fileID: 2100000, guid: ab4a4a4853216f2a4cda90a1361b21b1, type: 2}
   reach: 5
 --- !u!1 &800000000
@@ -592,6 +593,7 @@ MonoBehaviour:
   worldView: {fileID: 600000002}
   interactor: {fileID: 700000004}
   saver: {fileID: 1000000002}
+  player: {fileID: 700000003}
 --- !u!1 &900000000
 GameObject:
   m_ObjectHideFlags: 0
@@ -1073,7 +1075,7 @@ GameObject:
   - component: {fileID: 1900000001}
   - component: {fileID: 1900000002}
   m_Layer: 0
-  m_Name: Lava Glow
+  m_Name: Monsters
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1103,11 +1105,12 @@ MonoBehaviour:
   m_GameObject: {fileID: 1900000000}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: cbed6942aebc491f8174e5201e6953c5, type: 3}
+  m_Script: {fileID: 11500000, guid: c40a0bc36b0647c0850ca00e1760ff18, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: MinerBuilder::MinerBuilder.LavaGlow
+  m_EditorClassIdentifier: MinerBuilder::MinerBuilder.MonsterView
   worldView: {fileID: 600000002}
   player: {fileID: 700000003}
+  head: {fileID: 330585546}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
