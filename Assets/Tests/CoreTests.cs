@@ -3509,6 +3509,94 @@ namespace MinerBuilder.Tests
             ChunkMesher.BuildPlants(world, looks, coord, mesh);
             Assert.AreEqual(0, mesh.Vertices.Count);
         }
+
+        /// <summary>A roof of one kind of block over flat ground, with its chunks around the start loaded.</summary>
+        static VoxelWorld RoofOf(ushort roof, ushort ground)
+        {
+            VoxelWorld world = FieldOf(ground);
+            for (int z = -48; z < 48; z++)
+            for (int x = -48; x < 48; x++)
+                world.SetBlock(new Vector3Int(x, 15, z), roof);
+            return world;
+        }
+
+        [Test]
+        public void Leaves_FallFromTreesLieDownAndGo()
+        {
+            var player = new Vector3(0f, 10f, 0f);
+            var leaves = new FallingLeaves(RoofOf(Blocks.OrangeLeaves, Blocks.Stone), new System.Random(1));
+            int landed = 0;
+            for (int i = 0; i < 1200; i++)
+            {
+                leaves.Tick(0.05f, player);
+                Assert.LessOrEqual(leaves.All.Count, FallingLeaves.Most);
+                foreach (FallingLeaf leaf in leaves.All)
+                {
+                    Assert.AreEqual(Blocks.OrangeLeaves, leaf.Id);
+                    Assert.That(leaf.Position.y, Is.InRange(10f, 15f));
+                    Assert.That(leaf.Size, Is.InRange(0f, 1f));
+                    if (!leaf.Landed) continue;
+                    landed++;
+                    Assert.Less(leaf.Position.y, 10.05f);
+                }
+            }
+            Assert.Greater(landed, 0);
+
+            // All of them are behind the player now, and nothing is loaded here.
+            leaves.Tick(0.05f, player + Vector3.right * 500f);
+            Assert.AreEqual(0, leaves.All.Count);
+        }
+
+        [Test]
+        public void Leaves_OnlyComeFromLeavesWithOpenAirBelow()
+        {
+            var player = new Vector3(0f, 10f, 0f);
+            foreach (VoxelWorld world in new[] { RoofOf(Blocks.Planks, Blocks.Stone), FieldOf(Blocks.OrangeLeaves) })
+            {
+                // The underside of the field is the bottom of the world.
+                var leaves = new FallingLeaves(world, new System.Random(1));
+                for (int i = 0; i < 200; i++) leaves.Tick(0.05f, player);
+                Assert.AreEqual(0, leaves.All.Count);
+            }
+        }
+
+        [Test]
+        public void Leaves_FloatOnWaterAndBurnInLava()
+        {
+            var player = new Vector3(0f, 10f, 0f);
+            var leaves = new FallingLeaves(RoofOf(Blocks.BlossomLeaves, Blocks.Water), new System.Random(1));
+            for (int i = 0; i < 300; i++) leaves.Tick(0.05f, player);
+            FallingLeaf[] floating = leaves.All.Where(leaf => leaf.Landed).ToArray();
+            Assert.Greater(floating.Length, 0);
+            foreach (FallingLeaf leaf in floating) Assert.AreEqual(9f + ChunkMesher.WaterHeight, leaf.Position.y, 0.05f);
+            // Also with very short frames, in which they hardly sink.
+            leaves.Tick(0.002f, player);
+            Assert.GreaterOrEqual(leaves.All.Count(leaf => leaf.Landed), floating.Length);
+
+            leaves = new FallingLeaves(RoofOf(Blocks.BlossomLeaves, Blocks.Lava), new System.Random(1));
+            for (int i = 0; i < 300; i++)
+            {
+                leaves.Tick(0.05f, player);
+                Assert.IsFalse(leaves.All.Any(leaf => leaf.Landed));
+            }
+        }
+
+        [Test]
+        public void Leaves_AreDrawnFromBothSides()
+        {
+            var mesh = new MeshData();
+            var look = new BlockLook { Top = 5 };
+            ChunkMesher.AddLeaf(mesh, new FallingLeaf { Turn = 1f, Tip = 0.4f, Roll = -0.7f, Size = 1f, Part = 1234 }, Vector3.one, 0.2f, look);
+            Assert.AreEqual(8, mesh.Vertices.Count);
+            Rect tile = ChunkMesher.TileRect(look.Top);
+            foreach (Vector2 uv in mesh.Uvs) Assert.IsTrue(tile.Contains(uv));
+            for (int i = 0; i < mesh.Triangles.Count; i += 3)
+            {
+                Vector3 a = mesh.Vertices[mesh.Triangles[i]], b = mesh.Vertices[mesh.Triangles[i + 1]], c = mesh.Vertices[mesh.Triangles[i + 2]];
+                Assert.Greater(Vector3.Dot(Vector3.Cross(b - a, c - a).normalized, mesh.Normals[mesh.Triangles[i]]), 0.999f);
+            }
+            Assert.AreEqual(-1f, Vector3.Dot(mesh.Normals[0], mesh.Normals[4]), 0.001f);
+        }
     }
 
     /// <summary>Cutting and filling whole cubes of voxels, by their lowest corner.</summary>

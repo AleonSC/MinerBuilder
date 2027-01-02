@@ -37,6 +37,8 @@ A new world is made of large regions, each about 380 blocks across. You start in
 | Peaks | Sharp mountains up to 90 blocks high, lakes between them | Snow, pines |
 | Canyon | Layered walls in two steps, arches, a river with green banks | Red, orange and pale rock, sand. No trees |
 
+Leaves and petals drift down from trees, most of them from pink, orange and red ones. They are only there to look at and are gone after a few seconds on the ground.
+
 Worlds from before regions or water keep their old terrain. Make a new world to see them.
 
 ## Tall grass
